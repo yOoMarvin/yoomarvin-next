@@ -85,9 +85,10 @@ function pageToMeta(page: PageObjectResponse): WorkMeta {
         props.Title?.type === 'title'
             ? (props.Title.title[0]?.plain_text ?? 'Untitled')
             : 'Untitled'
+    // Lowercase in the work database, unlike `Slug` in the writing one.
     const notionSlug =
-        props.Slug?.type === 'rich_text'
-            ? (props.Slug.rich_text[0]?.plain_text ?? '')
+        props.slug?.type === 'rich_text'
+            ? (props.slug.rich_text[0]?.plain_text ?? '')
             : ''
     const slug = notionSlug || slugify(title)
 

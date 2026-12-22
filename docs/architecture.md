@@ -57,6 +57,20 @@ truly static we download every referenced image at build time.
 
 The manifest, the content snapshot and `public/notion-assets/` are all gitignored.
 
+### Sample content and CI
+
+CI checks every pull request from a clean checkout, without Notion credentials.
+`npm run sample-content` installs the invented content in
+`fixtures/sample-content.ts` as `src/generated/`, in place of a crawl.
+
+- `npm run build:sample` builds with it; `npm run typecheck` and `npm test` need
+  either the sample or a real crawl to be installed first
+- It cannot reach a deploy: the script refuses to run on Vercel, and
+  `npm run build` always crawls Notion first and fails if it can't
+- Running it locally replaces your crawled snapshot; `npm run sync-notion-assets`
+  restores it
+- Tests live in `tests/` and run on Node's built-in runner through `tsx`
+
 ### Work (static)
 
 - Curated list in `src/lib/work-data.ts`

@@ -2,16 +2,23 @@
     "name": "yoomarvin-next",
     "version": "0.1.0",
     "private": true,
+    "engines": {
+        "node": "24.x"
+    },
     "scripts": {
         "predev": "tsx scripts/sync-notion-assets.ts",
         "dev": "next dev",
         "prebuild": "tsx scripts/sync-notion-assets.ts",
         "build": "next build",
+        "build:sample": "npm run sample-content && next build",
         "start": "next start",
         "lint": "eslint .",
+        "typecheck": "next typegen && tsc --noEmit",
+        "test": "node --import tsx --test \"tests/**/*.test.ts\"",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "sync-notion-assets": "tsx scripts/sync-notion-assets.ts"
+        "sync-notion-assets": "tsx scripts/sync-notion-assets.ts",
+        "sample-content": "tsx scripts/write-sample-content.ts"
     },
     "dependencies": {
         "@notionhq/client": "^5.13.0",
@@ -29,7 +36,7 @@
     "devDependencies": {
         "@tailwindcss/postcss": "^4.2.1",
         "@tailwindcss/typography": "^0.5.19",
-        "@types/node": "^25.3.5",
+        "@types/node": "^24.19.5",
         "@types/react": "^19.2.14",
         "@types/react-dom": "^19.2.3",
         "eslint": "^9.39.4",

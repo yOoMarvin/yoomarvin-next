@@ -20,6 +20,8 @@ cd yoomarvin-next
 npm install
 ```
 
+Requires Node 24 (see `.nvmrc`).
+
 Copy the environment template and fill in your Notion credentials:
 
 ```bash
@@ -33,6 +35,15 @@ npm run dev
 ```
 
 Open [localhost:3000](http://localhost:3000).
+
+No Notion credentials? Check your changes with the invented sample content:
+
+```bash
+npm run sample-content
+npm run typecheck
+npm test
+npm run build:sample
+```
 
 ## Project structure
 
