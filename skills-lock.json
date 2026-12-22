@@ -91,6 +91,14 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "in-your-own-words": {
+      "commit": "d2859bfcc27bfc1c78e53ec5c59d8a6afea225ac",
+      "computedHash": "eaacabc9a2c7a1a674334a4e01e5900a6f7a764d405237ce17d4e4200cf528be",
+      "ref": "main",
+      "skillPath": "pstack/skills/in-your-own-words/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
     "pr": {
       "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
       "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861",
@@ -145,6 +153,14 @@
       "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
       "skillPath": "skills/engineering/triage/SKILL.md",
       "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "unslop": {
+      "commit": "d2859bfcc27bfc1c78e53ec5c59d8a6afea225ac",
+      "computedHash": "4bbcb6719a8f0f6f7fb46752e1c360791d7758a837708e300a06fc7d6907938c",
+      "ref": "main",
+      "skillPath": "pstack/skills/unslop/SKILL.md",
+      "source": "cursor/plugins",
       "sourceType": "github"
     },
     "wait-what": {
