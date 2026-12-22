@@ -1,3 +1,7 @@
 # Ignore artifacts:
 build
 coverage
+# Vendored agent skills (managed by `npx skills`):
+.agents
+.claude/skills
+skills-lock.json
