@@ -153,6 +153,7 @@ export const sampleContent: ContentSnapshot = {
         pages: [
             page(INTERNAL_WORK_ID, {
                 Title: title('Sample case study'),
+                slug: richText('sample-work'),
                 Status: select('Published'),
                 Type: select('Inhouse'),
                 LinkMode: select('Internal'),
