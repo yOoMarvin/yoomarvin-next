@@ -7,12 +7,19 @@ on:
 jobs:
     check:
         runs-on: ubuntu-latest
+        env:
+            # Placeholders, not credentials. The build only needs them to be
+            # set; a Notion call made with them would be rejected and fail CI.
+            NOTION_TOKEN: dummy
+            NOTION_WRITING_DB_ID: dummy
+            NOTION_WORK_DB_ID: dummy
+            NOTION_TIL_DB_ID: dummy
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
 
-            - uses: actions/setup-node@v4
+            - uses: actions/setup-node@v7
               with:
-                  node-version: '20'
+                  node-version-file: '.nvmrc'
                   cache: 'npm'
 
             - run: npm ci
@@ -22,3 +29,15 @@ jobs:
 
             - name: Lint
               run: npm run lint
+
+            - name: Install sample content
+              run: npm run sample-content
+
+            - name: Typecheck
+              run: npm run typecheck
+
+            - name: Test
+              run: npm test
+
+            - name: Build with sample content
+              run: npm run build:sample
