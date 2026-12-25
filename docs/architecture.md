@@ -98,6 +98,7 @@ CI checks every pull request from a clean checkout, without Notion credentials.
 - `cacheTag('writing' | 'work' | 'til')` for potential on-demand revalidation
 - `generateStaticParams` pre-renders published posts at build time
 - Likes are read on the client from `GET /api/likes?type=writing|til`, which returns every count for that type in one response — `/til` renders 29 LikeButtons and one request per button meant 29 Notion calls per page view. `src/lib/likes-store.ts` dedupes callers so the buttons share a single fetch
+- That store owns everything about a visitor's likes except display and animation: the 10-like limit, `localStorage`, batching, retries and the count to show. A like that fails with a network error, 5xx, 408 or 429 is retried with backoff for about a minute, then again on the next click or visit; any other 4xx takes the like back. Unsent likes live in memory, so they are sent when the page is left but not kept across a full reload
 - `getLikes()` caches with `cacheLife('seconds')` so concurrent readers collapse onto one Notion request while counts still read as live
 - The likes `POST` revalidates only the `likes:<type>` tag, never `writing`/`til` — post pages stay static and are never rebuilt by a like; the client crossfades the fresh count on mount
 
