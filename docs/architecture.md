@@ -138,7 +138,10 @@ CI checks every pull request from a clean checkout, without Notion credentials.
 - `'use cache'` directive on data-fetching functions (requires `cacheComponents: true` in `next.config.ts`)
 - `cacheLife('max')` for Notion data — pages are produced at build time and never re-fetch Notion between deploys
 - `cacheTag('writing' | 'work' | 'til')` for potential on-demand revalidation
-- `generateStaticParams` pre-renders published posts at build time
+- `generateStaticParams` pre-renders published posts and case studies at build time
+- `partialPrefetching: true` — a link prefetches only a shell shared by all links to its route, without anything that depends on the URL. `/writing/[slug]` and `/work/[slug]` therefore read the slug inside `<Suspense>`; reading it outside makes `next dev` report an instant navigation insight
+- Links to posts and case studies set `prefetch={true}`, which also fetches the page's own content once the link is on screen, so it opens without a loading state. Other routes don't read the URL, so their shell is the whole page and their links need nothing extra
+- The first request for an unknown slug shows the 404 page with `noindex` but answers 200, because the shell is sent before the slug is checked. Later requests answer 404
 - Likes are read on the client from `GET /api/likes?type=writing|til`, which returns every count for that type in one response — `/til` renders 29 LikeButtons and one request per button meant 29 Notion calls per page view. `src/lib/likes-store.ts` dedupes callers so the buttons share a single fetch
 - That store owns everything about a visitor's likes except display and animation: the 10-like limit, `localStorage`, batching, retries and the count to show. A like that fails with a network error, 5xx, 408 or 429 is retried with backoff for about a minute, then again on the next click or visit; any other 4xx takes the like back. See [Delivering likes](#delivering-likes)
 - That endpoint caches with `cacheLife('seconds')` so concurrent readers collapse onto one Notion request while counts still read as live
