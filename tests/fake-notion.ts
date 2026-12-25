@@ -279,8 +279,7 @@ function matches(page: FakePage, rawFilter: unknown): boolean {
     if (rawFilter === undefined) return true
     const filter = rawFilter as FakeFilter
     const property = page.properties[filter.property ?? ''] as
-        | { select?: { name: string } }
-        | undefined
+        { select?: { name: string } } | undefined
     if (filter.select) return property?.select?.name === filter.select.equals
     throw new Error(
         `Fake Notion can't apply filter ${JSON.stringify(rawFilter)}`
