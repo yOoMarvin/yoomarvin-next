@@ -28,6 +28,10 @@ const DATA_SOURCE = {
 const POST_ID = '00000000-0000-4000-8000-000000000101'
 const INTERNAL_WORK_ID = '00000000-0000-4000-8000-000000000201'
 const EXTERNAL_WORK_ID = '00000000-0000-4000-8000-000000000202'
+const UNSLUGGED_WORK_ID = '00000000-0000-4000-8000-000000000203'
+const UNLINKED_WORK_ID = '00000000-0000-4000-8000-000000000204'
+const DRAFT_WORK_ID = '00000000-0000-4000-8000-000000000205'
+const ARCHIVED_WORK_ID = '00000000-0000-4000-8000-000000000206'
 const TIL_ID = '00000000-0000-4000-8000-000000000301'
 
 const IMAGE_PATHNAME = '/sample/cover.png'
@@ -35,13 +39,15 @@ const IMAGE_URL = `https://prod-files-secure.s3.us-west-2.amazonaws.com${IMAGE_P
 
 type Properties = PageObjectResponse['properties']
 
-function text(content: string): RichTextItemResponse[] {
+/** Notion splits text into one item per formatting change; empty text is `[]`. */
+function text(content: string, bold = false): RichTextItemResponse[] {
+    if (!content) return []
     return [
         {
             type: 'text',
             text: { content, link: null },
             annotations: {
-                bold: false,
+                bold,
                 italic: false,
                 strikethrough: false,
                 underline: false,
@@ -54,12 +60,20 @@ function text(content: string): RichTextItemResponse[] {
     ]
 }
 
-function title(value: string): Properties[string] {
-    return { id: 'title', type: 'title', title: text(value) }
+function title(value: string, boldSuffix = ''): Properties[string] {
+    return {
+        id: 'title',
+        type: 'title',
+        title: [...text(value), ...text(boldSuffix, true)],
+    }
 }
 
-function richText(value: string): Properties[string] {
-    return { id: 'text', type: 'rich_text', rich_text: text(value) }
+function richText(value: string, boldSuffix = ''): Properties[string] {
+    return {
+        id: 'text',
+        type: 'rich_text',
+        rich_text: [...text(value), ...text(boldSuffix, true)],
+    }
 }
 
 function select(name: string): Properties[string] {
@@ -76,6 +90,27 @@ function date(start: string, end: string | null = null): Properties[string] {
 
 function likes(value: number): Properties[string] {
     return { id: 'likes', type: 'number', number: value }
+}
+
+function url(value: string | null): Properties[string] {
+    return { id: 'url', type: 'url', url: value }
+}
+
+/** Notion returns every property of the database on each page, empty or not. */
+function workProperties(overrides: Properties): Properties {
+    return {
+        Title: title(''),
+        slug: richText(''),
+        Status: select('Published'),
+        Type: select('Inhouse'),
+        LinkMode: select('Internal'),
+        ExternalUrl: url(null),
+        Date: { id: 'date', type: 'date', date: null },
+        Excerpt: richText(''),
+        Icon: richText(''),
+        CoverImage: { id: 'cover', type: 'files', files: [] },
+        ...overrides,
+    }
 }
 
 function page(id: string, properties: Properties): PageObjectResponse {
@@ -126,11 +161,11 @@ export const sampleContent: ContentSnapshot = {
     writing: {
         pages: [
             page(POST_ID, {
-                Title: title('Sample post'),
+                Title: title('Sample ', 'post'),
                 Slug: richText('sample-post'),
                 Status: select('Published'),
                 Date: date('2026-01-15'),
-                Excerpt: richText('An invented post for CI builds.'),
+                Excerpt: richText('An invented post ', 'for CI builds.'),
                 Likes: likes(3),
             }),
         ],
@@ -151,40 +186,71 @@ export const sampleContent: ContentSnapshot = {
     },
     work: {
         pages: [
-            page(INTERNAL_WORK_ID, {
-                Title: title('Sample case study'),
-                slug: richText('sample-work'),
-                Status: select('Published'),
-                Type: select('Inhouse'),
-                LinkMode: select('Internal'),
-                Date: date('2025-03-01', '2025-09-01'),
-                Excerpt: richText('An invented internal work item.'),
-                CoverImage: {
-                    id: 'cover',
-                    type: 'files',
-                    files: [
-                        {
-                            type: 'file',
-                            name: 'cover.png',
-                            file: { url: IMAGE_URL, expiry_time: CREATED_AT },
-                        },
-                    ],
-                },
-            }),
-            page(EXTERNAL_WORK_ID, {
-                Title: title('Sample side project'),
-                Status: select('Published'),
-                Type: select('Personal'),
-                LinkMode: select('External'),
-                ExternalUrl: {
-                    id: 'url',
-                    type: 'url',
-                    url: 'https://example.com',
-                },
-                Date: date('2024-06-01'),
-                Excerpt: richText('An invented external work item.'),
-                Icon: richText('Code'),
-            }),
+            page(
+                INTERNAL_WORK_ID,
+                workProperties({
+                    Title: title('Sample ', 'case study'),
+                    slug: richText('sample-work'),
+                    Date: date('2025-03-01', '2025-09-01'),
+                    Excerpt: richText('An invented ', 'internal work item.'),
+                    CoverImage: {
+                        id: 'cover',
+                        type: 'files',
+                        files: [
+                            {
+                                type: 'file',
+                                name: 'cover.png',
+                                file: {
+                                    url: IMAGE_URL,
+                                    expiry_time: CREATED_AT,
+                                },
+                            },
+                        ],
+                    },
+                })
+            ),
+            page(
+                EXTERNAL_WORK_ID,
+                workProperties({
+                    Title: title('Sample side project'),
+                    Type: select('Personal'),
+                    LinkMode: select('External'),
+                    ExternalUrl: url('https://example.com'),
+                    Date: date('2024-06-01'),
+                    Excerpt: richText('An invented external work item.'),
+                    Icon: richText('Code'),
+                })
+            ),
+            page(
+                UNSLUGGED_WORK_ID,
+                workProperties({
+                    Title: title("Marvin's Sample+ App"),
+                    Date: date('2025-05-01'),
+                })
+            ),
+            page(
+                UNLINKED_WORK_ID,
+                workProperties({
+                    Title: title('Sample external without URL'),
+                    LinkMode: select('External'),
+                })
+            ),
+            page(
+                DRAFT_WORK_ID,
+                workProperties({
+                    Title: title('Sample draft work'),
+                    slug: richText('sample-draft-work'),
+                    Status: select('Draft'),
+                })
+            ),
+            page(
+                ARCHIVED_WORK_ID,
+                workProperties({
+                    Title: title('Sample archived work'),
+                    slug: richText('sample-archived-work'),
+                    Status: select('Archived'),
+                })
+            ),
         ],
         blocks: {
             [INTERNAL_WORK_ID]: [
@@ -195,12 +261,16 @@ export const sampleContent: ContentSnapshot = {
                 ),
             ],
             [EXTERNAL_WORK_ID]: [],
+            [UNSLUGGED_WORK_ID]: [],
+            [UNLINKED_WORK_ID]: [],
+            [DRAFT_WORK_ID]: [],
+            [ARCHIVED_WORK_ID]: [],
         },
     },
     til: {
         pages: [
             page(TIL_ID, {
-                Title: title('Sample TIL'),
+                Title: title('Sample ', 'TIL'),
                 Status: select('Published'),
                 Date: date('2026-01-10'),
                 Likes: likes(1),

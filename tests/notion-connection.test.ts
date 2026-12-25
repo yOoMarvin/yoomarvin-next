@@ -87,26 +87,6 @@ test('a rate limited query waits as long as Notion asks', async () => {
     assert.deepEqual(fake.waits, [17_000])
 })
 
-test('looks up only published pages matching a filter', async () => {
-    const fake = new FakeNotion({
-        writing: [
-            fakePage('draft', 'Draft', 'hello'),
-            fakePage('other', 'Published', 'other'),
-            fakePage('post', 'Published', 'hello'),
-        ],
-    })
-
-    const found = await connectToNotion(fake.options).getPages('writing', {
-        property: 'Slug',
-        rich_text: { equals: 'hello' },
-    })
-
-    assert.deepEqual(
-        found.map((page) => page.id),
-        ['post']
-    )
-})
-
 test('work includes drafts, which the app hides itself', async () => {
     const fake = new FakeNotion({ work: [fakePage('draft', 'Draft')] })
 

@@ -2,22 +2,21 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowUpRight } from 'iconoir-react'
 import type { WorkMeta } from '@/lib/notion/types'
-import { isExternalHref, getWorkItemHref } from '@/lib/utils'
+import { isExternalHref } from '@/lib/utils'
 
 interface ProjectCardProps {
     item: WorkMeta
 }
 
 export function ProjectCard({ item }: ProjectCardProps) {
-    const href = getWorkItemHref(item)
-    const isExternal = isExternalHref(href)
+    const isExternal = isExternalHref(item.href)
     const hasImage = Boolean(item.coverImage)
     const showPlaceholder =
         !hasImage && (item.type === 'Inhouse' || item.type === 'Freelance')
 
     return (
         <Link
-            href={href}
+            href={item.href}
             target={isExternal ? '_blank' : undefined}
             rel={isExternal ? 'noopener noreferrer' : undefined}
             className="group block space-y-2"

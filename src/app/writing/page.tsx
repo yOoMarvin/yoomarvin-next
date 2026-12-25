@@ -37,7 +37,6 @@ export default async function WritingPage() {
                                     key={post.id}
                                     title={post.title}
                                     href={`/writing/${post.slug}`}
-                                    draft={post.status === 'Draft'}
                                 />
                             ))}
                         </div>

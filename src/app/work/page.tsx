@@ -4,7 +4,6 @@ import { ProjectGridSection } from '@/components/work/project-grid-section'
 import { PersonalProjectItem } from '@/components/work/personal-project-item'
 import { WorkRow } from '@/components/ui/work-row'
 import { SectionHeader } from '@/components/ui/section-header'
-import { getWorkItemHref } from '@/lib/utils'
 
 export const metadata: Metadata = {
     title: 'Work',
@@ -53,7 +52,7 @@ export default async function WorkPage() {
                                     key={item.id}
                                     title={item.title}
                                     description={item.excerpt}
-                                    href={getWorkItemHref(item)}
+                                    href={item.href}
                                     icon={item.icon || undefined}
                                     showExternalIndicator={false}
                                 />

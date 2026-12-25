@@ -10,11 +10,8 @@ import {
 } from 'motion/react'
 import { Heart } from 'iconoir-react'
 import { cn } from '@/lib/utils'
-import { fetchLikes, invalidateLikes } from '@/lib/likes-store'
+import { likesStore, MAX_LIKES } from '@/lib/likes-store'
 import type { LikeableType } from '@/lib/notion/types'
-
-const MAX_LIKES = 10
-const DEBOUNCE_MS = 500
 
 // ---------------------------------------------------------------------------
 // Animated digits
@@ -204,30 +201,14 @@ export function LikeButton({
     initialLikes,
     type = 'writing',
 }: LikeButtonProps) {
-    const likesUrl = `/api/likes/${slug}${type === 'til' ? '?type=til' : ''}`
-    const storageKey = `likes:${type}:${slug}`
-    const [displayCount, _setDisplayCount] = useState(initialLikes)
-    const displayCountRef = useRef(initialLikes)
-    const setDisplayCount = useCallback(
-        (update: number | ((prev: number) => number)) => {
-            _setDisplayCount((prev) => {
-                const next =
-                    typeof update === 'function' ? update(prev) : update
-                displayCountRef.current = next
-                return next
-            })
-        },
-        []
-    )
+    const [displayCount, setDisplayCount] = useState(initialLikes)
+    const shownCount = useRef(initialLikes)
     const [userLikes, setUserLikes] = useState(0)
     const [mounted, setMounted] = useState(false)
     const [ready, setReady] = useState(false)
     const [particles, setParticles] = useState<Particle[]>([])
     const [isShaking, setIsShaking] = useState(false)
     const [countVisible, setCountVisible] = useState(true)
-    const pendingDelta = useRef(0)
-    const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-    const flushGeneration = useRef(0)
     const particleIdRef = useRef(0)
     const reduced = useReducedMotion()
 
@@ -244,91 +225,58 @@ export function LikeButton({
         mass: 0.5,
     })
 
-    // Read localStorage + fetch fresh count on mount
+    // Follow this item's likes in the shared store while the page is shown.
+    // Next keeps left pages mounted but hidden, so this can run again with the
+    // count we last showed still on screen.
     useEffect(() => {
-        try {
-            const stored = localStorage.getItem(storageKey)
-            if (stored) setUserLikes(Number(stored) || 0)
-        } catch {
-            // private browsing or unavailable
+        let latest = shownCount.current
+        let started = false
+        let settled = false
+
+        const show = () => {
+            shownCount.current = latest
+            setDisplayCount(latest)
         }
+        const enableDigits = () => requestAnimationFrame(() => setReady(true))
+
+        const unwatch = likesStore.watch(
+            { type, slug },
+            initialLikes,
+            (next) => {
+                latest = next.count
+                setUserLikes(next.userLikes)
+
+                if (settled) {
+                    show()
+                } else if (next.settled) {
+                    settled = true
+                    if (latest === shownCount.current) {
+                        enableDigits()
+                        return
+                    }
+                    // Crossfade: fade out, swap value, fade in
+                    setCountVisible(false)
+                    setTimeout(() => {
+                        show()
+                        setCountVisible(true)
+                        enableDigits()
+                    }, 150)
+                } else if (started) {
+                    // A click before the fresh count arrived
+                    show()
+                }
+            }
+        )
+        started = true
         setParticles([])
         setMounted(true)
 
-        // Shared across every LikeButton on the page — one request, not one
-        // per button.
-        fetchLikes(type)
-            .then((likes) => {
-                const current = likes[slug]
-                if (typeof current === 'number') {
-                    const fresh = current + pendingDelta.current
-                    if (fresh !== displayCountRef.current) {
-                        // Crossfade: fade out, swap value, fade in
-                        setCountVisible(false)
-                        setTimeout(() => {
-                            setDisplayCount(fresh)
-                            setCountVisible(true)
-                            requestAnimationFrame(() => setReady(true))
-                        }, 150)
-                    } else {
-                        requestAnimationFrame(() => setReady(true))
-                    }
-                } else {
-                    requestAnimationFrame(() => setReady(true))
-                }
-            })
-            .catch(() => {
-                requestAnimationFrame(() => setReady(true))
-            })
-    }, [storageKey, slug, type, setDisplayCount])
-
-    // Flush pending likes on unmount
-    useEffect(() => {
-        return () => {
-            if (debounceTimer.current) clearTimeout(debounceTimer.current)
-            if (pendingDelta.current > 0) {
-                fetch(likesUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ count: pendingDelta.current }),
-                    keepalive: true,
-                })
-            }
-        }
-    }, [likesUrl])
-
-    const flushLikes = useCallback(() => {
-        if (pendingDelta.current <= 0) return
-        const delta = pendingDelta.current
-        pendingDelta.current = 0
-        const gen = ++flushGeneration.current
-
-        fetch(likesUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ count: delta }),
-        })
-            .then((res) => res.json())
-            .then((data) => {
-                // Drop the shared counts so a remount reads this like back.
-                invalidateLikes(type)
-                if (gen !== flushGeneration.current) return
-                if (typeof data.likes === 'number') {
-                    setDisplayCount(data.likes + pendingDelta.current)
-                }
-            })
-            .catch(() => {
-                pendingDelta.current += delta
-            })
-    }, [likesUrl, type, setDisplayCount])
-
-    const scheduleFlush = useCallback(() => {
-        if (debounceTimer.current) clearTimeout(debounceTimer.current)
-        debounceTimer.current = setTimeout(flushLikes, DEBOUNCE_MS)
-    }, [flushLikes])
+        return unwatch
+    }, [slug, type, initialLikes])
 
     const handleClick = useCallback(() => {
-        if (userLikes >= MAX_LIKES) {
+        const newUserLikes = likesStore.like({ type, slug })
+        if (newUserLikes === null) {
             // Shake
             setIsShaking(true)
             if (!reduced) {
@@ -339,17 +287,6 @@ export function LikeButton({
                 heartScale.set(1)
             }, 500)
             return
-        }
-
-        const newUserLikes = userLikes + 1
-        setUserLikes(newUserLikes)
-        setDisplayCount((c) => c + 1)
-        pendingDelta.current += 1
-
-        try {
-            localStorage.setItem(storageKey, String(newUserLikes))
-        } catch {
-            // ignore
         }
 
         // Animations
@@ -364,17 +301,7 @@ export function LikeButton({
             )
             setTimeout(() => setParticles([]), 1000)
         }
-
-        scheduleFlush()
-    }, [
-        userLikes,
-        storageKey,
-        reduced,
-        heartScale,
-        buttonScale,
-        scheduleFlush,
-        setDisplayCount,
-    ])
+    }, [type, slug, reduced, heartScale, buttonScale])
 
     const isFilled = mounted && userLikes > 0
     const fillProgress = userLikes / MAX_LIKES
