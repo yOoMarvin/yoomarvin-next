@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/next'
 import { SpeedInsights } from '@vercel/speed-insights/next'
 import { Footer } from '@/components/footer'
 import { Nav } from '@/components/nav'
+import { sharedOpenGraph, sharedTwitter } from '@/lib/config'
 import '../styles/globals.css'
 
 export const metadata: Metadata = {
@@ -14,16 +15,15 @@ export const metadata: Metadata = {
     description: 'AI architect turning hype into tools people actually use.',
     metadataBase: new URL('https://marvinmessenzehl.com'),
     openGraph: {
+        ...sharedOpenGraph,
         title: 'Marvin Messenzehl — AI Architect',
         description:
             'AI architect turning hype into tools people actually use.',
         url: 'https://marvinmessenzehl.com',
-        siteName: 'Marvin Messenzehl',
-        locale: 'en_US',
         type: 'website',
     },
     twitter: {
-        card: 'summary',
+        ...sharedTwitter,
         title: 'Marvin Messenzehl — AI Architect',
         description:
             'AI architect turning hype into tools people actually use.',

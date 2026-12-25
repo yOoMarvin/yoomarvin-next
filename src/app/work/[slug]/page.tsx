@@ -1,9 +1,10 @@
-import type { Metadata } from 'next'
+import type { Metadata, ResolvingMetadata } from 'next'
 import { notFound } from 'next/navigation'
 import { renderBlocks } from '@/components/writing/render-blocks'
 import { SectionHeader } from '@/components/ui/section-header'
 import { AppearanceRow } from '@/components/ui/appearance-row'
 import { getCaseStudies, getWorkItem, getWorkItems } from '@/lib/notion/work'
+import { sharedOpenGraph, sharedTwitter } from '@/lib/config'
 import { formatWorkDateRange, formatWorkYearRange } from '@/lib/utils'
 
 export async function generateStaticParams() {
@@ -11,11 +12,10 @@ export async function generateStaticParams() {
     return caseStudies.map(({ slug }) => ({ slug }))
 }
 
-export async function generateMetadata({
-    params,
-}: {
-    params: Promise<{ slug: string }>
-}): Promise<Metadata> {
+export async function generateMetadata(
+    { params }: { params: Promise<{ slug: string }> },
+    parent: ResolvingMetadata
+): Promise<Metadata> {
     const { slug } = await params
     const item = await getWorkItem(slug)
     if (!item) return {}
@@ -23,6 +23,21 @@ export async function generateMetadata({
     return {
         title: item.title,
         description: item.excerpt,
+        openGraph: {
+            ...sharedOpenGraph,
+            type: 'website',
+            title: item.title,
+            description: item.excerpt,
+            url: item.href,
+            // Case studies have no image file of their own, and setting
+            // `openGraph` would drop the inherited one.
+            images: (await parent).openGraph?.images,
+        },
+        twitter: {
+            ...sharedTwitter,
+            title: item.title,
+            description: item.excerpt,
+        },
     }
 }
 

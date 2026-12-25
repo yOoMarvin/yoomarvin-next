@@ -3,6 +3,7 @@ import { renderBlocks } from '@/components/writing/render-blocks'
 import { LikeButton } from '@/components/writing/like-button'
 import { PostRow } from '@/components/ui/post-row'
 import { SectionHeader } from '@/components/ui/section-header'
+import { sharedOpenGraph, sharedTwitter } from '@/lib/config'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 
@@ -22,6 +23,21 @@ export async function generateMetadata({
     return {
         title: post.title,
         description: post.excerpt,
+        // No `images` key: even an undefined one would override this route's
+        // opengraph-image file.
+        openGraph: {
+            ...sharedOpenGraph,
+            type: 'article',
+            title: post.title,
+            description: post.excerpt,
+            url: `/writing/${post.slug}`,
+            publishedTime: post.date ?? undefined,
+        },
+        twitter: {
+            ...sharedTwitter,
+            title: post.title,
+            description: post.excerpt,
+        },
     }
 }
 
