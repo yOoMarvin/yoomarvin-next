@@ -27,6 +27,7 @@ export function AppearanceRow({ title, date, href }: AppearanceRowProps) {
         return (
             <Link
                 href={href}
+                prefetch={true}
                 target={isExternal ? '_blank' : undefined}
                 rel={isExternal ? 'noopener noreferrer' : undefined}
                 className={rowClass}

@@ -4,6 +4,7 @@ import { LikeButton } from '@/components/writing/like-button'
 import { PostRow } from '@/components/ui/post-row'
 import { SectionHeader } from '@/components/ui/section-header'
 import { socialMetadata } from '@/lib/social-metadata'
+import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 
@@ -28,11 +29,22 @@ export async function generateMetadata({
     })
 }
 
-export default async function WritingPostPage({
+// The slug is read inside Suspense, so that links can share one prefetched
+// shell. The fallback only shows if a link is followed before its own content
+// has been prefetched; its height keeps the footer from jumping into view.
+export default function WritingPostPage({
     params,
 }: {
     params: Promise<{ slug: string }>
 }) {
+    return (
+        <Suspense fallback={<div className="min-h-screen" />}>
+            <WritingPost params={params} />
+        </Suspense>
+    )
+}
+
+async function WritingPost({ params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params
     const [post, allPosts] = await Promise.all([
         getWritingPost(slug),

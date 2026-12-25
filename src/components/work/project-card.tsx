@@ -17,6 +17,7 @@ export function ProjectCard({ item }: ProjectCardProps) {
     return (
         <Link
             href={item.href}
+            prefetch={true}
             target={isExternal ? '_blank' : undefined}
             rel={isExternal ? 'noopener noreferrer' : undefined}
             className="group block space-y-2"
