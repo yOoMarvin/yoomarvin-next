@@ -42,6 +42,23 @@ the post that failed to render was prerendered as a permanent 404 under
 - **Likes are the exception**: still read from and written to Notion at request
   time (`src/lib/notion/likes.ts`), batched per page and briefly cached
 
+### One Notion connection
+
+`src/lib/notion/connection.ts` is the only module that calls Notion. The crawl
+and the likes code both use it, so authentication, database lookup, pagination,
+the Published filter and retries exist once.
+
+- Reads are retried up to three times on server errors, rate limits, timeouts
+  and network failures (`retry.ts`). If they keep failing, the error is thrown
+  and the build stops. Permanent errors, such as a bad token, fail at once
+- Writes are never retried after a failure that may have been applied, because a
+  repeated write could count a like twice. Only a rate limited write, which
+  Notion rejected, is sent again
+- The SDK's own retries are off, so the two don't multiply
+- App code imports the shared, server-only instance from `client.ts`. The crawl
+  and the tests call `connectToNotion()`; tests pass it the fake Notion in
+  `tests/fake-notion.ts`
+
 ### Notion-hosted images
 
 Notion file URLs are signed S3 URLs that expire after ~1 hour. To keep the site
@@ -79,7 +96,7 @@ CI checks every pull request from a clean checkout, without Notion credentials.
 ### Environment Variables
 
 - `NOTION_TOKEN` — Notion integration secret
-- `NOTION_WRITING_DB_ID` — Notion database ID for writing posts
+- `NOTION_WRITING_DB_ID`, `NOTION_WORK_DB_ID`, `NOTION_TIL_DB_ID` — Notion database IDs
 - See `.env.example` for reference
 
 ## Conventions
@@ -147,7 +164,9 @@ src/
 │       └── render-blocks.tsx   ← Notion block → React renderer
 ├── lib/
 │   ├── notion/
-│   │   ├── client.ts           ← Notion client + env vars
+│   │   ├── connection.ts       ← the only module that calls Notion
+│   │   ├── retry.ts            ← which Notion failures are retried, and when
+│   │   ├── client.ts           ← the app's server-only connection
 │   │   ├── types.ts            ← PostMeta, Post, re-exported Notion types
 │   │   └── writing.ts          ← getWritingPosts, getWritingPost
 │   ├── work-data.ts            ← static work items

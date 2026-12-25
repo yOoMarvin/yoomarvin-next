@@ -1,6 +1,5 @@
-import { Client } from '@notionhq/client'
-import { getNotionToken } from './config'
+import 'server-only'
+import { connectToNotion } from './connection'
 
-export const notion = new Client({
-    auth: getNotionToken(),
-})
+/** The app's Notion connection, for likes: pages read the build snapshot. */
+export const notion = connectToNotion()

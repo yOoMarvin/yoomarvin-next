@@ -1,9 +1,6 @@
 import 'server-only'
 import { cacheLife, cacheTag } from 'next/cache'
 import { notion } from './client'
-import { notionRequest } from './request'
-import { getTilDbId, getWritingDbId } from './config'
-import { resolveDataSourceId } from './resolve-data-source-id'
 import type { LikeableType, PageObjectResponse } from './types'
 
 /**
@@ -12,8 +9,8 @@ import type { LikeableType, PageObjectResponse } from './types'
  *
  * /til mounts one LikeButton per entry, and each used to fetch its own count.
  * A single page view therefore cost 29 Notion requests against a ~3 req/s
- * limit, competing with the build for the same budget. One query serves the
- * whole page instead.
+ * limit, competing with the build for the same budget. One read of the
+ * database serves the whole page instead.
  *
  * Cached with the 'seconds' profile rather than 'max': counts should still
  * read as live (see docs/architecture.md), but concurrent readers now collapse
@@ -26,22 +23,8 @@ export async function getLikes(
     cacheLife('seconds')
     cacheTag('likes', `likes:${type}`)
 
-    const dataSourceId = await resolveDataSourceId(
-        type === 'til' ? getTilDbId() : getWritingDbId()
-    )
-    const response = await notionRequest(() =>
-        notion.dataSources.query({
-            data_source_id: dataSourceId,
-            filter: {
-                property: 'Status',
-                select: { equals: 'Published' },
-            },
-        })
-    )
-
     const likes: Record<string, number> = {}
-    for (const result of response.results) {
-        const page = result as PageObjectResponse
+    for (const page of await notion.getPages(type)) {
         const key = type === 'til' ? page.id : slugOf(page)
         if (key) likes[key] = likeCountOf(page)
     }
