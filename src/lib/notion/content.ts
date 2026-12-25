@@ -2,6 +2,7 @@ import { localizeNotionUrl } from './localize-url'
 import type {
     CaseStudy,
     ContentSnapshot,
+    LikeableType,
     PageObjectResponse,
     Post,
     SnapshotKey,
@@ -48,7 +49,7 @@ function readPosts({ writing }: ContentSnapshot): Post[] {
         const post: Post = {
             id: page.id,
             title: read.title('Title'),
-            slug: read.text('Slug').trim(),
+            slug: postSlug(read),
             date: read.date('Date').start,
             excerpt: read.text('Excerpt'),
             likes: read.number('Likes'),
@@ -56,6 +57,26 @@ function readPosts({ writing }: ContentSnapshot): Post[] {
         }
         return isPublished(read.select('Status')) && post.slug ? [post] : []
     })
+}
+
+function postSlug(read: PropertyReader): string {
+    return read.text('Slug').trim()
+}
+
+/**
+ * What the likes code needs from a page: the key the site likes it by, which
+ * is the slug for writing and the page id for TIL, and its count. It reads only
+ * these properties, so likes keep working if an unrelated one is renamed.
+ */
+export function readLikeable(
+    type: LikeableType,
+    page: PageObjectResponse
+): { key: string; likes: number } {
+    const read = propertyReader(type, page)
+    return {
+        key: type === 'til' ? page.id : postSlug(read),
+        likes: read.number('Likes'),
+    }
 }
 
 function readTil({ til }: ContentSnapshot): TilEntry[] {
@@ -134,6 +155,7 @@ function slugify(value: string): string {
         .replace(/^-+|-+$/g, '')
 }
 
+type PropertyReader = ReturnType<typeof propertyReader>
 type Property = PageObjectResponse['properties'][string]
 
 /** Reads a page's properties by name and expected type; empty values are fine. */
