@@ -6,16 +6,21 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { isTemporaryStatus } from '../http'
 import { withRetries, type Sleep } from './retry'
 
 const PUBLIC_PATH = '/notion-assets'
 
-const NOTION_HOSTS = [
+/** Hosts that serve nothing but files. */
+const STORAGE_HOSTS = [
     /(^|\.)notion-static\.com$/,
-    /(^|\.)notion\.so$/,
-    /(^|\.)notion\.site$/,
+    /(^|\.)notionusercontent\.com$/,
+    /^file\.notion\.so$/,
     /^prod-files-secure\.s3[.-][a-z0-9.-]*amazonaws\.com$/,
 ]
+
+/** Hosts that also serve Notion's own pages. */
+const APP_HOSTS = [/(^|\.)notion\.so$/, /(^|\.)notion\.site$/]
 
 export interface AssetOptions {
     /** The folder served as `/notion-assets`. */
@@ -54,12 +59,20 @@ interface Link {
  * Notion describes a file the same way wherever it appears: `type: 'file'` if
  * it hosts it, `type: 'external'` for a link the author entered. Such a link
  * can still point at Notion, and then it can expire like any other.
+ *
+ * An embed is only a link, usually to a web page. It counts when it points at
+ * Notion's file storage, but not when it points at a Notion page.
  */
 function findHostedLinks(value: unknown): Link[] {
     if (!isRecord(value)) return []
     if (value.type === 'file' && isLink(value.file)) return [value.file]
     if (value.type === 'external' && isLink(value.external)) {
-        return isNotionUrl(value.external.url) ? [value.external] : []
+        const { url } = value.external
+        const hosted = isNotionStorage(url) || isOnHost(url, APP_HOSTS)
+        return hosted ? [value.external] : []
+    }
+    if (value.type === 'embed' && isLink(value.embed)) {
+        return isNotionStorage(value.embed.url) ? [value.embed] : []
     }
     return Object.values(value).flatMap(findHostedLinks)
 }
@@ -72,15 +85,21 @@ function isLink(value: unknown): value is Link {
     return isRecord(value) && typeof value.url === 'string'
 }
 
-function isNotionUrl(url: string): boolean {
-    if (!URL.canParse(url)) return false
-    const { hostname, pathname } = new URL(url)
+function isNotionStorage(url: string): boolean {
+    if (isOnHost(url, STORAGE_HOSTS)) return true
+    // S3 links can also name the bucket in the path instead of the host.
     return (
-        NOTION_HOSTS.some((host) => host.test(hostname)) ||
-        // Older uploads name Notion's bucket in the path, not the host.
-        (/^s3[.-][a-z0-9.-]*amazonaws\.com$/.test(hostname) &&
-            /^\/[a-z-]+\.notion-static\.com\//.test(pathname))
+        isOnHost(url, [/^s3[.-][a-z0-9.-]*amazonaws\.com$/]) &&
+        /^\/(prod-files-secure|[a-z-]+\.notion-static\.com)\//.test(
+            new URL(url).pathname
+        )
     )
+}
+
+function isOnHost(url: string, hosts: RegExp[]): boolean {
+    if (!URL.canParse(url)) return false
+    const { hostname } = new URL(url)
+    return hosts.some((host) => host.test(hostname))
 }
 
 async function store(
@@ -125,7 +144,7 @@ async function download(
 function isTransientDownload(error: unknown): boolean {
     // Anything but an answer from the server is a network failure.
     if (!(error instanceof DownloadError)) return true
-    return error.status >= 500 || error.status === 429 || error.status === 408
+    return isTemporaryStatus(error.status)
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -140,6 +159,8 @@ function hash(value: string): string {
 }
 
 function extensionOf(pathname: string): string {
-    const extension = path.extname(pathname).toLowerCase()
+    // Resized images end in a size after the file name: `photo.png/size/w=1420`.
+    const file = pathname.replace(/\/size\/[^/]*$/, '')
+    const extension = path.extname(file).toLowerCase()
     return /^\.[a-z0-9]{1,5}$/.test(extension) ? extension : '.bin'
 }

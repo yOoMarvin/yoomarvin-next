@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { isNotionClientError } from '@notionhq/client'
 import { connectToNotion } from '../src/lib/notion/connection'
 import { crawlContent } from '../src/lib/notion/crawl'
 import { FakeNotion, fakePage, type FakeBlock } from './fake-notion'
@@ -133,6 +134,29 @@ function postWithImages(...images: object[]) {
     })
 }
 
+for (const [database, property] of [
+    ['writing', 'Status'],
+    ['work', 'Date'],
+    ['til', 'Date'],
+] as const) {
+    test(`a renamed ${property} in the ${database} database is named when the crawl stops`, async (t) => {
+        const machine = await buildMachine(t)
+        const page = titledPage('page', 'Page')
+        page.properties.Renamed = page.properties[property]
+        delete page.properties[property]
+
+        await assert.rejects(
+            machine.crawl(new FakeNotion({ [database]: [page] })),
+            (error: Error) => {
+                assert.match(error.message, new RegExp(`\\b${database}\\b`))
+                assert.match(error.message, new RegExp(`\\b${property}\\b`))
+                assert.ok(isNotionClientError(error.cause))
+                return true
+            }
+        )
+    })
+}
+
 function external(url: string) {
     return { type: 'external', external: { url } }
 }
@@ -143,6 +167,9 @@ test('links to files hosted elsewhere stay as written', async (t) => {
         'https://example.com/photo.png?size=large',
         'https://someone-else.s3.us-west-2.amazonaws.com/photo.png',
         'https://notnotion.so/photo.png',
+        'https://s3.us-west-2.amazonaws.com/someone-else/photo.png',
+        'https://s3.us-west-2.amazonaws.com/mine/prod-files-secure/photo.png',
+        'https://img.notnotionusercontent.com/photo.png',
     ]
 
     const snapshot = await machine.crawl(postWithImages(...urls.map(external)))
@@ -157,6 +184,8 @@ test('a pasted link to a Notion-hosted file is downloaded too', async (t) => {
         `${NOTION_FILES}/a/pasted.png?X-Amz-Signature=secret`,
         'https://s3.us-west-2.amazonaws.com/secure.notion-static.com/old.png',
         'https://file.notion.so/f/shared.png?signature=secret',
+        'https://s3.us-west-2.amazonaws.com/prod-files-secure/a/path.png?X-Amz-Signature=secret',
+        'https://img.notionusercontent.com/s3/prod-files-secure%2Fa%2Fresized.png/size/w=1420?sig=secret',
     ]
 
     const snapshot = await machine.crawl(postWithImages(...urls.map(external)))
@@ -166,7 +195,40 @@ test('a pasted link to a Notion-hosted file is downloaded too', async (t) => {
         '/a/pasted.png',
         '/secure.notion-static.com/old.png',
         '/f/shared.png',
+        '/prod-files-secure/a/path.png',
+        '/s3/prod-files-secure%2Fa%2Fresized.png/size/w=1420',
     ])
+    assert.ok(localPaths.every((localPath) => localPath.endsWith('.png')))
+})
+
+test('an embed of a Notion-hosted file is downloaded, other embeds are not', async (t) => {
+    const machine = await buildMachine(t)
+    const embed = (id: string, url: string) => ({
+        id,
+        type: 'embed',
+        embed: { caption: [], url },
+    })
+    const elsewhere = [
+        'https://www.youtube.com/watch?v=abc',
+        // Notion pages, not files.
+        'https://www.notion.so/a-page',
+        'https://someone.notion.site/a-page',
+    ]
+    const fake = new FakeNotion({
+        writing: [titledPage('post', 'Post')],
+        blocks: {
+            post: [
+                embed('hosted', `${NOTION_FILES}/a/demo.html?X-Amz-Expires=1`),
+                ...elsewhere.map((url) => embed(url, url)),
+            ],
+        },
+    })
+
+    const snapshot = await machine.crawl(fake)
+
+    const [localPath, ...others] = links(snapshot.writing.blocks)
+    assert.equal(await machine.served(localPath), '/a/demo.html')
+    assert.deepEqual(others, elsewhere)
 })
 
 const status = (code: number) => () => new Response('nope', { status: code })

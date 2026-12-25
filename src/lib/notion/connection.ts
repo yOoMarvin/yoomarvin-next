@@ -18,6 +18,7 @@ import type {
     QueryDataSourceParameters,
     UpdatePageParameters,
 } from '@notionhq/client/build/src/api-endpoints'
+import { PROPERTIES, PUBLISHED_STATUS } from './content'
 import { isTransient, withRetries, type Sleep } from './retry'
 import type { NotionBlock, PageObjectResponse, SnapshotKey } from './types'
 
@@ -31,8 +32,8 @@ const DATABASES: Record<SnapshotKey, { env: string; publishedOnly: boolean }> =
     }
 
 const PUBLISHED: QueryDataSourceParameters['filter'] = {
-    property: 'Status',
-    select: { equals: 'Published' },
+    property: PROPERTIES.status,
+    select: { equals: PUBLISHED_STATUS },
 }
 
 export interface NotionConnectionOptions {
@@ -104,8 +105,8 @@ export function connectToNotion({
 
     /**
      * Every page of a database, newest first. Drafts are left out, except for
-     * work. The snapshot keeps this filter and order, so the app reads it
-     * without filtering or sorting again.
+     * work. `content.ts` applies the visibility rule to all of them again and
+     * sorts work itself; it keeps this order for writing and TIL.
      */
     async function getPages(key: SnapshotKey): Promise<PageObjectResponse[]> {
         const dataSourceId = await resolveDataSourceId(key)
@@ -116,7 +117,9 @@ export function connectToNotion({
                     filter: DATABASES[key].publishedOnly
                         ? PUBLISHED
                         : undefined,
-                    sorts: [{ property: 'Date', direction: 'descending' }],
+                    sorts: [
+                        { property: PROPERTIES.date, direction: 'descending' },
+                    ],
                     start_cursor,
                     page_size: 100,
                 })

@@ -10,6 +10,18 @@ import type {
     WorkType,
 } from './types'
 
+/**
+ * The property names and value the code outside this module needs too: the
+ * connection's query filter and sort, and the likes write. The other names are
+ * used only below.
+ */
+export const PROPERTIES = {
+    status: 'Status',
+    date: 'Date',
+    likes: 'Likes',
+} as const
+export const PUBLISHED_STATUS = 'Published'
+
 export interface SiteContent {
     /** Posts in the order the crawl returned them: newest first. */
     posts: Post[]
@@ -24,13 +36,15 @@ export interface SiteContent {
 /**
  * Turns the build snapshot into what the site shows.
  *
- * This is the only place that knows the content databases' property names and
- * the visibility rule: an item is shown when it is published and there is
- * something to open. Whatever is returned can be listed and linked as it is;
- * whatever is not has no page either.
+ * This decodes every property the site shows and applies the visibility rule:
+ * an item is shown when it is published and there is something to open. Whatever
+ * is returned can be listed and linked as it is; whatever is not has no page
+ * either. Two things happen elsewhere, with the names from `PROPERTIES`: the
+ * connection's query already leaves drafts out, and the likes code writes counts.
  *
- * Throws when a property is missing or has the wrong type, which fails the
- * build. Hidden items are checked too, so a mismatch surfaces before publishing.
+ * Throws, which fails the build, when a property is missing or has the wrong
+ * type, and when an item with a page has a slug that can't be its URL. Hidden
+ * items' properties are checked too, so a mismatch surfaces before publishing.
  */
 export function readSiteContent(snapshot: ContentSnapshot): SiteContent {
     const work = readWork(snapshot)
@@ -43,18 +57,23 @@ export function readSiteContent(snapshot: ContentSnapshot): SiteContent {
 }
 
 function readPosts({ writing }: ContentSnapshot): Post[] {
+    const claimSlug = slugClaims('writing')
     return writing.pages.flatMap((page) => {
         const read = propertyReader('writing', page)
         const post: Post = {
             id: page.id,
             title: read.title('Title'),
             slug: postSlug(read),
-            date: read.date('Date').start,
+            date: read.date(PROPERTIES.date).start,
             excerpt: read.text('Excerpt'),
-            likes: read.number('Likes'),
+            likes: read.number(PROPERTIES.likes),
             blocks: writing.blocks[page.id] ?? [],
         }
-        return isPublished(read.select('Status')) && post.slug ? [post] : []
+        if (!isPublished(read.select(PROPERTIES.status)) || !post.slug) {
+            return []
+        }
+        claimSlug(post)
+        return [post]
     })
 }
 
@@ -74,7 +93,7 @@ export function readLikeable(
     const read = propertyReader(type, page)
     return {
         key: type === 'til' ? page.id : postSlug(read),
-        likes: read.number('Likes'),
+        likes: read.number(PROPERTIES.likes),
     }
 }
 
@@ -84,17 +103,18 @@ function readTil({ til }: ContentSnapshot): TilEntry[] {
         const entry: TilEntry = {
             id: page.id,
             title: read.title('Title'),
-            date: read.date('Date').start,
-            likes: read.number('Likes'),
+            date: read.date(PROPERTIES.date).start,
+            likes: read.number(PROPERTIES.likes),
             blocks: til.blocks[page.id] ?? [],
         }
-        return isPublished(read.select('Status')) ? [entry] : []
+        return isPublished(read.select(PROPERTIES.status)) ? [entry] : []
     })
 }
 
 function readWork({
     work,
 }: ContentSnapshot): Array<{ item: WorkMeta; caseStudy?: CaseStudy }> {
+    const claimSlug = slugClaims('work')
     return work.pages
         .flatMap((page) => {
             const read = propertyReader('work', page)
@@ -104,7 +124,7 @@ function readWork({
             const externalUrl = read.url('ExternalUrl')
             const isExternal = read.select('LinkMode') === 'External'
             const type = read.select('Type')
-            const { start, end } = read.date('Date')
+            const { start, end } = read.date(PROPERTIES.date)
 
             const item: WorkMeta = {
                 id: page.id,
@@ -117,8 +137,11 @@ function readWork({
                 coverImage: read.file('CoverImage'),
                 icon: read.text('Icon').trim(),
             }
-            if (!isPublished(read.select('Status')) || !item.href) return []
+            if (!isPublished(read.select(PROPERTIES.status)) || !item.href) {
+                return []
+            }
             if (isExternal) return [{ item }]
+            claimSlug({ title, slug })
 
             const blocks = work.blocks[page.id] ?? []
             return [{ item, caseStudy: { ...item, slug, blocks } }]
@@ -127,7 +150,31 @@ function readWork({
 }
 
 function isPublished(status: string): boolean {
-    return status === 'Published'
+    return status === PUBLISHED_STATUS
+}
+
+/**
+ * Checks the slugs of one database's pages as they are read. Links and routes
+ * use a slug as it is, so one that needs escaping would lead to a 404, and of
+ * two items with the same slug only the first would ever open.
+ */
+function slugClaims(database: SnapshotKey) {
+    const titles = new Map<string, string>()
+
+    return ({ title, slug }: { title: string; slug: string }): void => {
+        const page = `Notion ${database} database: page "${title}" has the slug "${slug}"`
+        if (!/^[a-z0-9._~-]+$/i.test(slug) || /^\.+$/.test(slug)) {
+            throw new Error(
+                `${page}, which can't be used as a URL. Use only letters a-z, ` +
+                    'digits and hyphens.'
+            )
+        }
+        const owner = titles.get(slug)
+        if (owner !== undefined) {
+            throw new Error(`${page}, which page "${owner}" already uses.`)
+        }
+        titles.set(slug, title)
+    }
 }
 
 const WORK_TYPES: readonly string[] = [
