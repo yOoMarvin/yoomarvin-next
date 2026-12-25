@@ -8,9 +8,7 @@ import type { Metadata } from 'next'
 
 export async function generateStaticParams() {
     const posts = await getWritingPosts()
-    return posts
-        .filter((p) => p.status === 'Published' && p.slug)
-        .map((p) => ({ slug: p.slug }))
+    return posts.map(({ slug }) => ({ slug }))
 }
 
 export async function generateMetadata({
@@ -48,9 +46,7 @@ export default async function WritingPostPage({
           }).format(new Date(post.date))
         : null
 
-    const related = allPosts
-        .filter((p) => p.status === 'Published' && p.slug !== post.slug)
-        .slice(0, 5)
+    const related = allPosts.filter((p) => p.slug !== post.slug).slice(0, 5)
 
     return (
         <>
