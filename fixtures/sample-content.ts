@@ -126,6 +126,7 @@ function page(id: string, properties: Properties): PageObjectResponse {
         parent: DATA_SOURCE,
         in_trash: false,
         archived: false,
+        is_archived: false,
         is_locked: false,
         properties,
         url: `https://example.com/${id}`,
@@ -152,7 +153,7 @@ function paragraph(id: string, parentId: string, value: string): NotionBlock {
     return {
         ...blockBase(id, parentId),
         type: 'paragraph',
-        paragraph: { rich_text: text(value), color: 'default' },
+        paragraph: { rich_text: text(value), color: 'default', icon: null },
     }
 }
 
