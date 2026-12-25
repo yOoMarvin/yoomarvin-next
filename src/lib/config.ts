@@ -15,6 +15,9 @@ export const sharedOpenGraph = {
 
 export const sharedTwitter = { card: 'summary' } as const
 
+/** How often one visitor can like an item, and the most one request can add. */
+export const MAX_LIKES = 10
+
 export const socialLinks = [
     {
         label: 'LinkedIn',

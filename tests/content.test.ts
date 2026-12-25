@@ -24,6 +24,72 @@ test('case studies live at their authored slug, or their title without one', () 
     )
 })
 
+for (const slug of ['über-uns', 'My Slug', 'a/b', 'what?', '..']) {
+    for (const [database, property] of [
+        ['writing', 'Slug'],
+        ['work', 'slug'],
+    ] as const) {
+        test(`a ${database} slug that can't be a URL ("${slug}") fails the build`, () => {
+            const snapshot = structuredClone(sampleContent)
+            const page = snapshot[database].pages[0]
+            page.properties[property] = richText(slug)
+
+            assert.throws(
+                () => readSiteContent(snapshot),
+                (error: Error) =>
+                    error.message.includes(database) &&
+                    error.message.includes(`"${slug}"`) &&
+                    error.message.includes(
+                        database === 'work'
+                            ? 'Sample case study'
+                            : 'Sample post'
+                    )
+            )
+        })
+    }
+}
+
+test('two posts with the same slug fail the build', () => {
+    const snapshot = structuredClone(sampleContent)
+    const [post] = snapshot.writing.pages
+    const twin = { ...structuredClone(post), id: 'twin' }
+    twin.properties.Title = {
+        id: 'title',
+        type: 'title',
+        title: richText('Twin post').rich_text,
+    }
+    snapshot.writing.pages.push(twin)
+
+    assert.throws(
+        () => readSiteContent(snapshot),
+        /writing.*"Twin post".*"sample-post".*"Sample post"/
+    )
+})
+
+test('a case study whose title makes a slug already taken fails the build', () => {
+    const snapshot = structuredClone(sampleContent)
+    snapshot.work.pages[0].properties.slug = richText('marvins-sample-app')
+
+    assert.throws(
+        () => readSiteContent(snapshot),
+        /work.*"Marvin's Sample\+ App".*"marvins-sample-app".*"Sample case study"/
+    )
+})
+
+test('slugs of items without a page are not checked', () => {
+    const snapshot = structuredClone(sampleContent)
+    for (const page of snapshot.work.pages) {
+        const { Status, LinkMode } = page.properties
+        const external =
+            LinkMode.type === 'select' && LinkMode.select?.name === 'External'
+        const published =
+            Status.type === 'select' && Status.select?.name === 'Published'
+        if (external || !published) page.properties.slug = richText('Not / ok')
+    }
+
+    assert.equal(readSiteContent(snapshot).work.length, 3)
+})
+
 test('drafts, archived items and external items without a URL appear nowhere', () => {
     const { work, caseStudies } = readSiteContent(sampleContent)
 
@@ -68,25 +134,40 @@ test('titles and excerpts with mixed formatting are read in full', () => {
     assert.equal(item?.excerpt, 'An invented internal work item.')
 })
 
-test('items carry their dates, likes, cover, icon and blocks', () => {
-    const { posts, work, caseStudies, til } = readSiteContent(sampleContent)
+test('posts carry their slug, date, likes and blocks', () => {
+    const [post] = readSiteContent(sampleContent).posts
 
-    assert.equal(posts[0].slug, 'sample-post')
-    assert.equal(posts[0].date, '2026-01-15')
-    assert.equal(posts[0].likes, 3)
-    assert.equal(posts[0].blocks.length, 2)
-    assert.equal(til[0].date, '2026-01-10')
-    assert.equal(til[0].likes, 1)
-    assert.equal(til[0].blocks.length, 1)
+    assert.equal(post.slug, 'sample-post')
+    assert.equal(post.date, '2026-01-15')
+    assert.equal(post.likes, 3)
+    assert.equal(post.blocks.length, 2)
+})
 
-    const caseStudy = caseStudies.find(({ slug }) => slug === 'sample-work')
+test('TIL entries carry their date, likes and blocks', () => {
+    const [entry] = readSiteContent(sampleContent).til
+
+    assert.equal(entry.date, '2026-01-10')
+    assert.equal(entry.likes, 1)
+    assert.equal(entry.blocks.length, 1)
+})
+
+test('case studies carry their type, dates, cover and blocks', () => {
+    const caseStudy = readSiteContent(sampleContent).caseStudies.find(
+        ({ slug }) => slug === 'sample-work'
+    )
+
     assert.equal(caseStudy?.type, 'Inhouse')
     assert.equal(caseStudy?.date, '2025-03-01')
     assert.equal(caseStudy?.dateEnd, '2025-09-01')
-    assert.ok(caseStudy?.coverImage)
+    assert.equal(caseStudy?.coverImage, '/web-app-manifest-512x512.png')
     assert.equal(caseStudy?.blocks.length, 1)
+})
 
-    const external = work.find(({ href }) => href === 'https://example.com')
+test('external work items carry their type and icon', () => {
+    const external = readSiteContent(sampleContent).work.find(
+        ({ href }) => href === 'https://example.com'
+    )
+
     assert.equal(external?.type, 'Personal')
     assert.equal(external?.icon, 'Code')
 })
@@ -160,6 +241,29 @@ test('empty values are not an error', () => {
     assert.ok(work.length > 0)
     assert.ok(work.every(({ type }) => type === 'Others'))
 })
+
+function richText(value: string) {
+    return {
+        id: 'text',
+        type: 'rich_text' as const,
+        rich_text: [
+            {
+                type: 'text' as const,
+                text: { content: value, link: null },
+                annotations: {
+                    bold: false,
+                    italic: false,
+                    strikethrough: false,
+                    underline: false,
+                    code: false,
+                    color: 'default' as const,
+                },
+                plain_text: value,
+                href: null,
+            },
+        ],
+    }
+}
 
 /** Changes one property on every page of a database. */
 function setProperty(

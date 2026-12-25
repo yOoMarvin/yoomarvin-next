@@ -13,19 +13,31 @@ function createFakeServer(counts: Record<string, number>) {
     const postTimes: number[] = []
     const failures: (number | 'network')[] = []
     const held: (() => void)[] = []
+    const heldWrites: (() => void)[] = []
     let holding = false
+    let holdingWrites = false
     let garbled = false
 
-    function answer(method: string, url: string, count: number): Response {
+    async function answer(
+        method: string,
+        url: string,
+        count: number
+    ): Promise<Response> {
         const { pathname } = new URL(url, 'http://test')
         if (method === 'GET') return Response.json({ likes: { ...counts } })
 
-        const slug = pathname.replace('/api/likes/', '')
-        if (!(slug in counts)) {
+        const key = pathname.replace('/api/likes/', '')
+        if (!(key in counts)) {
             return Response.json({ error: 'Post not found' }, { status: 404 })
         }
-        counts[slug] += count
-        return Response.json({ likes: counts[slug] })
+        // Like the real endpoint: Notion can't increment, so overlapping
+        // requests overwrite each other.
+        const likes = counts[key] + count
+        if (holdingWrites) {
+            await new Promise<void>((done) => heldWrites.push(done))
+        }
+        counts[key] = likes
+        return Response.json({ likes })
     }
 
     return {
@@ -47,6 +59,13 @@ function createFakeServer(counts: Record<string, number>) {
             await settle()
         },
         stopHolding: () => (holding = false),
+        /** From now on, POSTs have read the count but not written it. */
+        holdWrites: () => (holdingWrites = true),
+        async releaseWrites() {
+            holdingWrites = false
+            heldWrites.splice(0).forEach((write) => write())
+            await settle()
+        },
         async fetch(url: string, init?: RequestInit): Promise<Response> {
             const method = init?.method ?? 'GET'
             const count = init?.body
@@ -67,7 +86,7 @@ function createFakeServer(counts: Record<string, number>) {
                     ? Response.json({ error: 'Failed' }, { status: failure })
                     : failure
                       ? null
-                      : answer(method, url, count)
+                      : await answer(method, url, count)
 
             if (holding) await new Promise<void>((done) => held.push(done))
             if (!response) throw new TypeError('Failed to fetch')
@@ -85,6 +104,7 @@ function createStorage(initial: Record<string, string> = {}) {
     return {
         getItem: (key: string) => values.get(key) ?? null,
         setItem: (key: string, value: string) => void values.set(key, value),
+        removeItem: (key: string) => void values.delete(key),
     }
 }
 
@@ -98,26 +118,54 @@ async function pass(ms: number) {
     }
 }
 
+interface Browser {
+    storage?: Parameters<typeof createLikesStore>[0]['storage']
+    server?: ReturnType<typeof createFakeServer>
+    online?: boolean
+}
+
+/** One open page. Pass another page's storage and server to share them. */
 function setup(
     counts: Record<string, number>,
-    storage = createStorage(),
-    server = createFakeServer(counts)
+    {
+        storage = createStorage(),
+        server = createFakeServer(counts),
+        online = true,
+    }: Browser = {}
 ) {
-    const store = createLikesStore({ fetch: server.fetch, storage })
+    let closed = false
+    const store = createLikesStore({
+        fetch: async (url, init) => {
+            if (closed) return new Promise<never>(() => {})
+            const request = server.fetch(url, init)
+            const response = await request
+            return closed ? new Promise<never>(() => {}) : response
+        },
+        storage: {
+            getItem: (key) => (closed ? null : storage.getItem(key)),
+            setItem: (key, value) => {
+                if (!closed) storage.setItem(key, value)
+            },
+            removeItem: (key) => {
+                if (!closed) storage.removeItem(key)
+            },
+        },
+        isOnline: () => online,
+    })
 
     /** What one mounted like button sees. */
     function mount(
-        slug: string,
-        initialLikes = counts[slug] ?? 0,
+        key: string,
+        initialLikes = counts[key] ?? 0,
         type: LikeableType = 'writing'
     ) {
         const seen: LikesSnapshot[] = []
-        const leave = store.watch({ type, slug }, initialLikes, (s) =>
+        const leave = store.watch({ type, key }, initialLikes, (s) =>
             seen.push(s)
         )
         return {
             leave,
-            like: () => store.like({ type, slug }),
+            like: () => store.like({ type, key }),
             counts: () => seen.map((s) => s.count),
             get now() {
                 return seen[seen.length - 1]
@@ -125,7 +173,20 @@ function setup(
         }
     }
 
-    return { counts, server, store, mount }
+    return {
+        counts,
+        server,
+        store,
+        mount,
+        /** Closes the page for real: nothing in it runs or hears back again. */
+        close() {
+            store.flush()
+            store.flush() // pagehide and visibilitychange both fire
+            closed = true
+        },
+        /** Opens a new page in the same browser. */
+        open: (online = true) => setup(counts, { storage, server, online }),
+    }
 }
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'] }))
@@ -220,12 +281,12 @@ test('a visitor can like an item 10 times', async () => {
 test("the visitor's likes are stored and restored", async () => {
     // The key existing visitors already have in their browser.
     const storage = createStorage({ 'likes:writing:post': '8' })
-    const first = setup({ post: 20 }, storage).mount('post')
+    const first = setup({ post: 20 }, { storage }).mount('post')
     await settle()
     assert.equal(first.now.userLikes, 8)
     assert.equal(first.like(), 9)
 
-    const reloaded = setup({ post: 21 }, storage).mount('post')
+    const reloaded = setup({ post: 21 }, { storage }).mount('post')
     await settle()
     assert.equal(reloaded.now.userLikes, 9)
     assert.equal(reloaded.like(), 10)
@@ -238,7 +299,13 @@ test('likes work when browser storage is unavailable', async () => {
     }
     const { counts, mount } = setup(
         { post: 2 },
-        { getItem: unavailable, setItem: unavailable }
+        {
+            storage: {
+                getItem: unavailable,
+                setItem: unavailable,
+                removeItem: unavailable,
+            },
+        }
     )
     const button = mount('post')
     button.like()
@@ -310,7 +377,7 @@ test('clicking during an outage does not hurry the next retry', async () => {
 
 test('a like for an unknown item is taken back, not retried', async () => {
     const storage = createStorage({ 'likes:writing:gone': '3' })
-    const { server, mount } = setup({}, storage)
+    const { server, mount } = setup({}, { storage })
     const button = mount('gone', 4)
     await settle()
     button.like()
@@ -357,6 +424,7 @@ test('a count that already includes a like being sent is not added to it', async
     button.like()
     await pass(500)
     mount('post')
+    await settle()
     await server.release(1) // counted 6, asked after the like arrived
     assert.equal(button.now.count, 6)
     await server.release(0)
@@ -371,7 +439,10 @@ test('a count that arrives while a like fails is still used', async () => {
     server.fail(500)
     await pass(500)
     await server.release(0)
+    assert.equal(button.now.count, 50)
+    server.stopHolding()
     await server.release(0)
+    await pass(2000)
     assert.equal(button.now.count, 51)
 })
 
@@ -424,7 +495,7 @@ test('a returning visitor keeps their like when the counts lag behind', async ()
 
 test('a returning visitor sees their stored likes at once', () => {
     const storage = createStorage({ 'likes:writing:post': '4' })
-    const button = setup({ post: 5 }, storage).mount('post')
+    const button = setup({ post: 5 }, { storage }).mount('post')
     assert.deepEqual(button.now, { count: 5, userLikes: 4, settled: false })
 })
 
@@ -461,26 +532,275 @@ test('returning retries a like that had given up', async () => {
     assert.equal(counts.post, 6)
 })
 
-test('closing the page sends everything, even behind a slow request', async () => {
+test('switching tabs sends likes at once, but never two requests for one item', async () => {
     const { counts, server, store, mount } = setup({ a: 1, b: 1 })
     const a = mount('a')
     const b = mount('b')
     await settle()
-    server.hold()
+    server.holdWrites()
     a.like()
     await pass(500)
     a.like()
     b.like()
 
     store.flush()
-    assert.deepEqual(counts, { a: 3, b: 2 })
-    assert.deepEqual(server.keepalive, [true, true, true])
+    await settle()
+    assert.deepEqual(
+        server.posts().map(({ url, count }) => [url, count]),
+        [
+            ['/api/likes/a', 1],
+            ['/api/likes/b', 1],
+        ]
+    )
+    assert.deepEqual(server.keepalive, [true, true])
 
-    // The visitor may only have switched tabs, so the count must hold steady.
-    await server.release()
+    // The page is still there, so the rest follows.
+    await server.releaseWrites()
+    await pass(1000)
+    assert.deepEqual(counts, { a: 3, b: 2 })
+    assert.ok(a.counts().every((c, i, all) => c >= (all[i - 1] ?? 0)))
     assert.equal(a.now.count, 3)
+})
+
+test('likes behind a request in flight are sent on the next visit', async () => {
+    const page = setup({ post: 5 })
+    const button = page.mount('post')
+    await settle()
+    page.server.holdWrites()
+    button.like()
+    await pass(500)
+    button.like()
+    page.close()
+    await page.server.releaseWrites()
+    assert.equal(page.server.posts().length, 1)
+
+    const returned = page.open().mount('post', 5)
+    await settle()
+    assert.deepEqual(returned.now, { count: 7, userLikes: 2, settled: true })
+    await pass(60_000)
+    assert.equal(page.counts.post, 7)
+    assert.equal(returned.now.count, 7)
+})
+
+for (const failure of [500, 'network'] as const) {
+    test(`a like that failed (${failure}) survives reloads and is sent on a later visit`, async () => {
+        const page = setup({ post: 5 })
+        const button = page.mount('post')
+        await settle()
+        page.server.fail(...Array(50).fill(failure))
+        button.like()
+        await pass(1000)
+        page.close()
+
+        // Reloading again before anything is sent must not lose it either.
+        const impatient = page.open()
+        impatient.mount('post', 5)
+        await pass(200)
+        impatient.close()
+
+        page.server.recover()
+        const returned = page.open().mount('post', 5)
+        await settle()
+        assert.deepEqual(returned.now, {
+            count: 6,
+            userLikes: 1,
+            settled: true,
+        })
+        await pass(60_000)
+        assert.equal(page.counts.post, 6)
+        assert.equal(returned.now.count, 6)
+        assert.ok(returned.counts().every((count) => count === 6))
+    })
+}
+
+test('likes given offline are kept when the page closes', async () => {
+    const page = setup({ post: 5 }, { online: false })
+    page.mount('post').like()
+    page.close()
+    assert.equal(page.server.posts().length, 0)
+
+    page.open().mount('post', 5)
+    await pass(1000)
+    assert.equal(page.counts.post, 6)
+})
+
+test('a second tab does not send the same likes again', async () => {
+    const page = setup({ post: 5 })
+    const first = page.mount('post')
+    await settle()
+    page.server.fail(500)
+    first.like()
+    await pass(600)
+
+    // It takes over the like that is waiting for a retry.
+    const second = page.open().mount('post', 5)
+    await pass(60_000)
+
+    assert.equal(page.counts.post, 6)
+    assert.equal(page.server.posts().length, 2)
+    assert.equal(first.now.count, 6)
+    assert.equal(second.now.count, 6)
+
+    first.like()
+    await pass(1000)
+    assert.equal(page.counts.post, 7)
+    assert.equal(first.now.count, 7)
+})
+
+test('a like sent while closing the page is not sent again', async () => {
+    const page = setup({ post: 5 })
+    page.mount('post').like()
+    page.close()
+    await settle()
+    assert.equal(page.counts.post, 6)
+
+    const returned = page.open().mount('post', 5)
+    await pass(60_000)
+    assert.equal(page.server.posts().length, 1)
+    assert.deepEqual(returned.now, { count: 6, userLikes: 1, settled: true })
+})
+
+test('a reload shows a like whose request is still being handled', async () => {
+    const page = setup({ post: 5 })
+    const button = page.mount('post')
+    await settle()
+    page.server.holdWrites()
+    button.like()
+    page.close()
+
+    const returned = page.open().mount('post', 5)
+    await settle()
+    assert.equal(returned.now.count, 6)
+
+    await page.server.releaseWrites()
+    page.counts.post += 1 // someone else's
+    await pass(60_000)
+    assert.deepEqual(display(returned), [6])
+
+    const later = page.open().mount('post', 5)
+    await settle()
+    assert.equal(later.now.count, 7)
+})
+
+test('a like that never arrived is only remembered for a short time', async () => {
+    const page = setup({ post: 5 })
+    const button = page.mount('post')
+    await settle()
+    page.server.fail(500)
+    button.like()
+    page.close()
+
+    const soon = page.open()
+    const returned = soon.mount('post', 5)
+    await pass(60_000)
+    assert.deepEqual(new Set(returned.counts()), new Set([6]))
+    soon.close()
+
+    const later = page.open().mount('post', 5)
+    await settle()
+    assert.equal(later.now.count, 5)
+})
+
+test('liking again after a reload counts each like once', async () => {
+    const page = setup({ post: 5 })
+    const button = page.mount('post')
+    await settle()
+    page.server.holdWrites()
+    button.like()
+    page.close()
+
+    const returned = page.open().mount('post', 5)
+    await settle()
+    page.server.fail(500)
+    returned.like()
+    await pass(600)
+    assert.equal(returned.now.count, 7)
+
+    await page.server.releaseWrites()
+    await pass(60_000)
+    assert.equal(page.counts.post, 7)
+    assert.ok(returned.counts().every((count) => count <= 7))
+    assert.equal(returned.now.count, 7)
+})
+
+/** Every count the visitor saw, without repeats. */
+function display(button: { counts: () => number[] }) {
+    return button.counts().filter((count, i, all) => count !== all[i - 1])
+}
+
+test('the count holds steady while a like fails, is retried and gives up', async () => {
+    const { server, mount } = setup({ post: 5 })
+    const button = mount('post')
+    await settle()
+    server.fail(...Array<number>(100).fill(503))
+    button.like()
+    await pass(120_000)
+    assert.deepEqual(display(button), [5, 6])
+
+    button.leave()
+    const returned = mount('post')
+    await pass(120_000)
+    server.recover()
+    returned.like()
+    await pass(10_000)
+    assert.deepEqual(display(returned), [6, 7])
+})
+
+test('the count holds steady when the server answers a lower one', async () => {
+    // As when another visitor's like overwrote some in Notion.
+    const { counts, mount } = setup({ post: 20 })
+    const button = mount('post')
+    await settle()
+    counts.post = 12
+    button.like()
+    await pass(1000)
+    assert.deepEqual(display(button), [20, 21])
+
+    button.leave()
+    await pass(31_000)
+    const returned = mount('post', 5)
+    await settle()
+    returned.like()
+    await pass(1000)
+    assert.deepEqual(display(returned), [21, 22])
+})
+
+test('the count holds steady when tabs are switched during a request', async () => {
+    const { server, store, mount } = setup({ post: 5 })
+    const button = mount('post')
+    await settle()
+    server.holdWrites()
+    button.like()
+    await pass(500)
+    button.like()
+    store.flush()
+    await settle()
+    await server.releaseWrites()
+    store.flush()
+    await pass(60_000)
+    assert.deepEqual(display(button), [5, 6, 7])
+})
+
+test("the count only goes up when a page's first count arrives late", async () => {
+    const { server, mount } = setup({ post: 50 })
+    server.hold()
+    const button = mount('post', 5) // the page was built long ago
+    button.like()
+    await settle()
     await server.release()
-    assert.equal(a.now.count, 3)
+    assert.deepEqual(display(button), [5, 6, 51])
+})
+
+test('only a rejected like lowers the count', async () => {
+    const { server, mount } = setup({ post: 5 })
+    const button = mount('post')
+    await settle()
+    server.fail(500, 404)
+    button.like()
+    button.like()
+    await pass(60_000)
+    assert.deepEqual(display(button), [5, 6, 7, 5])
+    assert.equal(button.now.userLikes, 0)
 })
 
 test('a click after a rejected retry is sent', async () => {
@@ -500,7 +820,7 @@ test('a click after a rejected retry is sent', async () => {
 
 test("likes given in another tab count towards this visitor's limit", async () => {
     const storage = createStorage()
-    const { mount } = setup({ post: 0 }, storage)
+    const { mount } = setup({ post: 0 }, { storage })
     mount('post').leave()
     storage.setItem('likes:writing:post', '9')
 

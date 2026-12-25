@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useLayoutEffect, useCallback } from 'react'
 import {
     motion,
     AnimatePresence,
@@ -10,8 +10,9 @@ import {
 } from 'motion/react'
 import { Heart } from 'iconoir-react'
 import { cn } from '@/lib/utils'
-import { likesStore, MAX_LIKES } from '@/lib/likes-store'
-import type { LikeableType } from '@/lib/notion/types'
+import { MAX_LIKES } from '@/lib/config'
+import { likesStore } from '@/lib/likes-store'
+import type { LikeableItem } from '@/lib/notion/types'
 
 // ---------------------------------------------------------------------------
 // Animated digits
@@ -191,16 +192,12 @@ function getHeartColorClass(progress: number): string {
 }
 
 interface LikeButtonProps {
-    slug: string
+    item: LikeableItem
     initialLikes: number
-    type?: LikeableType
 }
 
-export function LikeButton({
-    slug,
-    initialLikes,
-    type = 'writing',
-}: LikeButtonProps) {
+export function LikeButton({ item, initialLikes }: LikeButtonProps) {
+    const { type, key } = item
     const [displayCount, setDisplayCount] = useState(initialLikes)
     const shownCount = useRef(initialLikes)
     const [userLikes, setUserLikes] = useState(0)
@@ -227,10 +224,10 @@ export function LikeButton({
 
     // Follow this item's likes in the shared store while the page is shown.
     // Next keeps left pages mounted but hidden, so this can run again with the
-    // count we last showed still on screen.
-    useEffect(() => {
+    // count we last showed still on screen. A layout effect, so what the store
+    // already knows is there before the first paint after a navigation.
+    useLayoutEffect(() => {
         let latest = shownCount.current
-        let started = false
         let settled = false
 
         const show = () => {
@@ -240,42 +237,38 @@ export function LikeButton({
         const enableDigits = () => requestAnimationFrame(() => setReady(true))
 
         const unwatch = likesStore.watch(
-            { type, slug },
+            { type, key },
             initialLikes,
             (next) => {
                 latest = next.count
                 setUserLikes(next.userLikes)
 
-                if (settled) {
+                if (settled || !next.settled) {
                     show()
-                } else if (next.settled) {
-                    settled = true
-                    if (latest === shownCount.current) {
-                        enableDigits()
-                        return
-                    }
-                    // Crossfade: fade out, swap value, fade in
-                    setCountVisible(false)
-                    setTimeout(() => {
-                        show()
-                        setCountVisible(true)
-                        enableDigits()
-                    }, 150)
-                } else if (started) {
-                    // A click before the fresh count arrived
-                    show()
+                    return
                 }
+                settled = true
+                if (latest === shownCount.current) {
+                    enableDigits()
+                    return
+                }
+                // Crossfade: fade out, swap value, fade in
+                setCountVisible(false)
+                setTimeout(() => {
+                    show()
+                    setCountVisible(true)
+                    enableDigits()
+                }, 150)
             }
         )
-        started = true
         setParticles([])
         setMounted(true)
 
         return unwatch
-    }, [slug, type, initialLikes])
+    }, [type, key, initialLikes])
 
     const handleClick = useCallback(() => {
-        const newUserLikes = likesStore.like({ type, slug })
+        const newUserLikes = likesStore.like({ type, key })
         if (newUserLikes === null) {
             // Shake
             setIsShaking(true)
@@ -301,7 +294,7 @@ export function LikeButton({
             )
             setTimeout(() => setParticles([]), 1000)
         }
-    }, [type, slug, reduced, heartScale, buttonScale])
+    }, [type, key, reduced, heartScale, buttonScale])
 
     const isFilled = mounted && userLikes > 0
     const fillProgress = userLikes / MAX_LIKES

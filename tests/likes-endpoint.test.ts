@@ -147,6 +147,43 @@ test('a like whose write fails is a server error', async (t) => {
     assert.equal(writes(fake).length, 1)
 })
 
+for (const [name, failure] of Object.entries({
+    'gateway timeout': () => new Response('<html>', { status: 504 }),
+    'network failure': () => Promise.reject(new TypeError('fetch failed')),
+})) {
+    test(`a like Notion counted before a ${name} is reported as counted`, async () => {
+        const fake = new FakeNotion({ til: [fakePage('entry')] })
+        fake.loseWriteReplies(failure)
+
+        const { status, body, refreshed } = await like(
+            fake,
+            'entry?type=til',
+            '{"count":2}'
+        )
+
+        assert.equal(status, 200)
+        assert.deepEqual(body, { likes: 2 })
+        assert.deepEqual(refreshed, ['til'])
+        assert.equal(writes(fake).length, 1)
+    })
+}
+
+test('a like Notion refused is not mistaken for one from someone else', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const entry = fakePage('entry')
+    const fake = new FakeNotion({ til: [entry] })
+    // Refused for certain, while another visitor's like brings the count to
+    // exactly what this one would have.
+    fake.failWrites(() => {
+        entry.properties.Likes.number = 1
+        return notionError(409, 'conflict_error')()
+    })
+
+    const { status } = await like(fake, 'entry?type=til')
+
+    assert.equal(status, 500)
+})
+
 for (const body of [
     '',
     '{"count":',

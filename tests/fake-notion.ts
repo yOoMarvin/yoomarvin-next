@@ -49,6 +49,7 @@ export function fakePage(
         properties: {
             Status: { type: 'select', select: { name: status } },
             Slug: { type: 'rich_text', rich_text: [{ plain_text: slug }] },
+            Date: { type: 'date', date: null },
             Likes: { type: 'number', number: 0 },
         },
     }
@@ -75,6 +76,7 @@ export class FakeNotion {
 
     private readonly failures: Failure[] = []
     private writeFailure: Failure | undefined
+    private appliesFailedWrites = false
     private openRequests = 0
 
     constructor(private readonly content: FakeContent = {}) {}
@@ -87,6 +89,12 @@ export class FakeNotion {
     /** Makes every write fail, while reads keep working. */
     failWrites(failure: Failure): void {
         this.writeFailure = failure
+    }
+
+    /** Applies every write, but answers with a failure all the same. */
+    loseWriteReplies(failure: Failure): void {
+        this.writeFailure = failure
+        this.appliesFailedWrites = true
     }
 
     get options(): NotionConnectionOptions {
@@ -124,6 +132,9 @@ export class FakeNotion {
             }
             this.requests.push(request)
 
+            if (request.method === 'PATCH' && this.appliesFailedWrites) {
+                this.respond(request, searchParams)
+            }
             const failure =
                 this.failures.shift() ??
                 (request.method === 'PATCH' ? this.writeFailure : undefined)
@@ -151,6 +162,10 @@ export class FakeNotion {
                 })
             case 'POST data_sources query': {
                 const pages = this.database(id.replace('ds-', ''))
+                const unknown = propertiesUsedBy(body).find((name) =>
+                    pages.some((page) => !(name in page.properties))
+                )
+                if (unknown) return unknownProperty(unknown)
                 return paginate(
                     pages.filter((page) => matches(page, body.filter)),
                     body.start_cursor as string | undefined,
@@ -211,6 +226,27 @@ export class FakeNotion {
         }
         return []
     }
+}
+
+/** Notion rejects a query that filters or sorts by a property it lacks. */
+function propertiesUsedBy(query: Record<string, unknown>): string[] {
+    const { filter, sorts = [] } = query as {
+        filter?: { property: string }
+        sorts?: { property: string }[]
+    }
+    return [...(filter ? [filter] : []), ...sorts].map((use) => use.property)
+}
+
+function unknownProperty(name: string): Response {
+    return Response.json(
+        {
+            object: 'error',
+            status: 400,
+            code: 'validation_error',
+            message: `Could not find property with name or id: ${name}`,
+        },
+        { status: 400 }
+    )
 }
 
 function objectNotFound() {

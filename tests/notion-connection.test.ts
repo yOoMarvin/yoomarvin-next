@@ -30,6 +30,8 @@ const badGateway = () => new Response('<html>', { status: 502 })
 for (const [name, failure] of Object.entries({
     'server error': serverError,
     'bad gateway': badGateway,
+    'request timeout answer': () =>
+        new Response('Request Timeout', { status: 408 }),
     'rate limit': notionError(429, 'rate_limited'),
     timeout,
     'network failure': networkFailure,

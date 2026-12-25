@@ -1,4 +1,5 @@
-import type { LikeableType } from '@/lib/notion/types'
+import { MAX_LIKES } from '@/lib/config'
+import type { LikeableItem, LikeableType } from '@/lib/notion/types'
 
 export function likeableTypeOf(request: Request): LikeableType {
     const { searchParams } = new URL(request.url)
@@ -7,11 +8,7 @@ export function likeableTypeOf(request: Request): LikeableType {
 
 interface LikesBackend {
     /** Resolves to the new count, or null if there is no such item. */
-    addLikes: (
-        type: LikeableType,
-        key: string,
-        count: number
-    ) => Promise<number | null>
+    addLikes: (item: LikeableItem, count: number) => Promise<number | null>
     refreshCounts: (type: LikeableType) => void
 }
 
@@ -25,27 +22,27 @@ interface LikesBackend {
  */
 export async function handleLike(
     request: Request,
-    slug: string,
+    key: string,
     { addLikes, refreshCounts }: LikesBackend
 ): Promise<Response> {
-    const type = likeableTypeOf(request)
+    const item = { type: likeableTypeOf(request), key }
 
     const count = await readCount(request)
     if (count === null) {
         return errorResponse(
             400,
-            'Body must be JSON with a count between 1 and 10'
+            `Body must be JSON with a count between 1 and ${MAX_LIKES}`
         )
     }
 
     try {
-        const likes = await addLikes(type, slug, count)
+        const likes = await addLikes(item, count)
         if (likes === null) return errorResponse(404, 'Item not found')
 
-        refreshCounts(type)
+        refreshCounts(item.type)
         return Response.json({ likes })
     } catch (error) {
-        console.error(`Failed to add likes to ${type} "${slug}":`, error)
+        console.error(`Failed to add likes to ${item.type} "${key}":`, error)
         return errorResponse(500, 'Failed to update likes')
     }
 }
@@ -61,7 +58,7 @@ async function readCount(request: Request): Promise<number | null> {
     return typeof count === 'number' &&
         Number.isInteger(count) &&
         count >= 1 &&
-        count <= 10
+        count <= MAX_LIKES
         ? count
         : null
 }

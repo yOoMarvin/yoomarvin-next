@@ -25,7 +25,15 @@ export async function crawlContent({
 }: CrawlOptions): Promise<ContentSnapshot> {
     async function crawlDatabase(key: SnapshotKey): Promise<DatabaseSnapshot> {
         const snapshot: DatabaseSnapshot = { pages: [], blocks: {} }
-        for (const page of await notion.getPages(key)) {
+        // Notion rejects the query if a property it filters or sorts by was
+        // renamed, but its error doesn't say in which database.
+        const pages = await notion.getPages(key).catch((error: Error) => {
+            throw new Error(
+                `Could not read the Notion ${key} database: ${error.message}`,
+                { cause: error }
+            )
+        })
+        for (const page of pages) {
             const blocks = await notion.getBlocks(page.id)
             const local = await localizeAssets({ page, blocks }, assets).catch(
                 (error: Error) => {

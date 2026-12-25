@@ -45,9 +45,8 @@ export default async function TilPage() {
 
                             <div className="mt-2 mb-4 sm:mb-0 sm:mt-4 flex sm:justify-end">
                                 <LikeButton
-                                    slug={entry.id}
+                                    item={{ type: 'til', key: entry.id }}
                                     initialLikes={entry.likes}
-                                    type="til"
                                 />
                             </div>
 

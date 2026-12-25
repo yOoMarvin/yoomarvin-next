@@ -4,7 +4,7 @@ import { renderBlocks } from '@/components/writing/render-blocks'
 import { SectionHeader } from '@/components/ui/section-header'
 import { AppearanceRow } from '@/components/ui/appearance-row'
 import { getCaseStudies, getWorkItem, getWorkItems } from '@/lib/notion/work'
-import { sharedOpenGraph, sharedTwitter } from '@/lib/config'
+import { socialMetadata } from '@/lib/social-metadata'
 import { formatWorkDateRange, formatWorkYearRange } from '@/lib/utils'
 
 export async function generateStaticParams() {
@@ -20,25 +20,12 @@ export async function generateMetadata(
     const item = await getWorkItem(slug)
     if (!item) return {}
 
-    return {
-        title: item.title,
-        description: item.excerpt,
-        openGraph: {
-            ...sharedOpenGraph,
-            type: 'website',
-            title: item.title,
-            description: item.excerpt,
-            url: item.href,
-            // Case studies have no image file of their own, and setting
-            // `openGraph` would drop the inherited one.
-            images: (await parent).openGraph?.images,
-        },
-        twitter: {
-            ...sharedTwitter,
-            title: item.title,
-            description: item.excerpt,
-        },
-    }
+    return socialMetadata(item, {
+        type: 'website',
+        url: item.href,
+        // Case studies have no image file of their own.
+        images: (await parent).openGraph?.images,
+    })
 }
 
 export default async function WorkCaseStudyPage({

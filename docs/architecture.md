@@ -17,9 +17,10 @@
 ### Writing, work and TIL (Notion)
 
 - `src/lib/notion/content.ts` turns the build snapshot into posts, work items and
-  TIL entries. It is the only place that knows the content databases' property
-  names and decides what is visible; pages, the sitemap and social images use
-  its results as they are
+  TIL entries. It decodes every property and decides what is visible; pages, the
+  sitemap and social images use its results as they are. Two other places use
+  property names, imported from here: the connection's query (`Status`, `Date`)
+  and the likes write (`Likes`)
 - An item is shown when its Status is `Published` and there is something to open.
   Everything else (drafts, archived items, posts without a slug, external work
   items without a URL) is in no list, no related items and no sitemap, and has no
@@ -29,7 +30,10 @@
   the writing one
 - A missing or wrongly typed property fails the build with the database and
   property name. An empty value does not
-- Cached with `'use cache'`, `cacheLife('max')`, and `cacheTag('writing')` — pages are built once and never re-fetched between deploys
+- A slug of an item with a page fails the build if it can't be used as a URL
+  (`über-uns`, `My Slug`, `a/b`) or is taken by another item of its database. The
+  error names the database, page and slug
+- Cached with `'use cache'`, `cacheLife('max')`, and `cacheTag('writing')`, `'work'` or `'til'` — pages are built once and never re-fetched between deploys
 - Block content rendered by `src/components/writing/render-blocks.tsx`
 - Data layer: `content.ts` (decoding and visibility), `snapshot.ts` (loads the
   snapshot), and the cached accessors `writing.ts`, `work.ts` and `til.ts`
@@ -48,8 +52,8 @@ the post that failed to render was prerendered as a permanent 404 under
 `cacheLife('max')`. Do not reintroduce Notion calls into the prerender path.
 
 - `src/lib/notion/snapshot.ts` — reads the snapshot; the only content data source
-- The crawl sends the same filters and sorts the data layer used to send, so
-  writing and TIL entries are consumed in snapshot order without re-sorting
+- The crawl asks Notion for published writing and TIL entries, newest first, and
+  the site keeps that order. Work comes with drafts, and `content.ts` sorts it
 - Content is therefore current as of `prebuild`, i.e. as of the deploy — which was
   already true under `cacheLife('max')`
 - **Likes are the exception**: still read from and written to Notion at request
@@ -66,7 +70,8 @@ the Published filter and retries exist once.
   and the build stops. Permanent errors, such as a bad token, fail at once
 - Writes are never retried after a failure that may have been applied, because a
   repeated write could count a like twice. Only a rate limited write, which
-  Notion rejected, is sent again
+  Notion rejected, is sent again. After any other temporary failure the likes
+  code reads the page again, and reports success if the count got there
 - The SDK's own retries are off, so the two don't multiply
 - App code imports the shared, server-only instance from `client.ts`. The crawl
   and the tests call `connectToNotion()`; tests pass it the fake Notion in
@@ -82,8 +87,8 @@ render time.
 - `src/lib/notion/crawl.ts` walks the databases; `assets.ts` finds the files,
   downloads them into `public/notion-assets/` and swaps the links. Images,
   videos, files and covers are all covered, wherever they sit on a page
-- Links to files hosted elsewhere are left as written. A pasted link that points
-  at Notion's own storage is downloaded like an upload
+- Links to files hosted elsewhere are left as written. A pasted link or an embed
+  that points at Notion's own storage is downloaded like an upload
 - Server errors, rate limits and network failures are retried up to three times
   (`retry.ts`). A download that still fails stops the build and names the page:
   re-upload or remove the file in Notion, then deploy again
@@ -100,8 +105,8 @@ CI checks every pull request from a clean checkout, without Notion credentials.
 `npm run sample-content` installs the invented content in
 `fixtures/sample-content.ts` in `src/generated/`, in place of a crawl.
 
-- `npm run build:sample` builds with it; `npm run typecheck` and `npm test` need
-  either the sample or a real crawl to be installed first
+- `npm run build:sample` builds with it; `npm run typecheck` needs either the
+  sample or a real crawl to be installed first. `npm test` needs neither
 - It cannot reach a deploy: the script refuses to run on Vercel, and
   `npm run build` always crawls Notion first and fails if it can't
 - Running it locally replaces your crawled snapshot; `npm run sync-notion-assets`
@@ -135,10 +140,43 @@ CI checks every pull request from a clean checkout, without Notion credentials.
 - `cacheTag('writing' | 'work' | 'til')` for potential on-demand revalidation
 - `generateStaticParams` pre-renders published posts at build time
 - Likes are read on the client from `GET /api/likes?type=writing|til`, which returns every count for that type in one response — `/til` renders 29 LikeButtons and one request per button meant 29 Notion calls per page view. `src/lib/likes-store.ts` dedupes callers so the buttons share a single fetch
-- That store owns everything about a visitor's likes except display and animation: the 10-like limit, `localStorage`, batching, retries and the count to show. A like that fails with a network error, 5xx, 408 or 429 is retried with backoff for about a minute, then again on the next click or visit; any other 4xx takes the like back. Unsent likes live in memory, so they are sent when the page is left but not kept across a full reload
+- That store owns everything about a visitor's likes except display and animation: the 10-like limit, `localStorage`, batching, retries and the count to show. A like that fails with a network error, 5xx, 408 or 429 is retried with backoff for about a minute, then again on the next click or visit; any other 4xx takes the like back. See [Delivering likes](#delivering-likes)
 - That endpoint caches with `cacheLife('seconds')` so concurrent readers collapse onto one Notion request while counts still read as live
 - The likes `POST` accepts only published posts and TIL entries: the item is looked up among the published pages of its database, by the same slug or id the site uses. An unknown item is a 404 and a malformed request a 400. Every Notion failure is a 500, even if Notion answered 4xx, because the browser drops a like after a 4xx
 - The likes `POST` revalidates only the `likes:<type>` tag, never `writing`/`til`, with `{ expire: 0 }` so the next read is fresh — post pages stay static and are never rebuilt by a like; the client crossfades the fresh count on mount
+
+### Delivering likes
+
+`localStorage` holds, per item, the visitor's likes (`likes:<type>:<key>`), those
+not delivered yet (`likes-unsent:…`) and, for 30 seconds after sending, the count
+to expect (`likes-expected:…`). The key is the slug for writing and the page id
+for TIL.
+
+- Likes that were never sent, or whose request failed, stay stored. The next
+  visit to that page sends them. They leave storage just before they are sent, so
+  a second tab doesn't send them too
+- A page has one request in flight per item. Hiding or leaving the page sends
+  what is unsent, unless a request is already in flight, the last one failed or
+  the browser is offline: then the likes stay stored
+- A steady count matters more than an exact one. While a page is open its count
+  never goes down, whatever the server answers; only a rejected like (4xx) is
+  taken off again
+- A new page starts from the higher of the server's count and the expected one, so
+  a reload right after a like includes it. A wrong guess is gone with the next
+  page load after those 30 seconds
+
+Known limits:
+
+- A request in flight when the page closes counts as delivered, because sending
+  it again would double most likes given just before leaving. If it fails, the
+  visitor's like is lost
+- When the server's reply is lost while the page is open, the like is sent again
+  and may count twice. The same goes for a failed Notion write that lands only
+  after the server has checked for it
+- Two visitors, or two tabs, that like the same item at the same moment can
+  overwrite each other, because Notion can't increment a number. Two tabs that
+  pick up the same stored likes within the same few milliseconds can both send
+  them
 
 ### Routing
 
@@ -187,16 +225,21 @@ src/
 ├── lib/
 │   ├── notion/
 │   │   ├── connection.ts       ← the only module that calls Notion
-│   │   ├── retry.ts            ← which Notion failures are retried, and when
+│   │   ├── retry.ts            ← which Notion and download failures are retried, and when
 │   │   ├── crawl.ts            ← the build crawl: Notion in, snapshot out
 │   │   ├── assets.ts           ← downloads Notion-hosted files during the crawl
+│   │   ├── likes.ts            ← reads and adds likes in Notion
 │   │   ├── client.ts           ← the app's server-only connection
-│   │   ├── types.ts            ← PostMeta, Post, re-exported Notion types
+│   │   ├── types.ts            ← content, snapshot and like types
 │   │   ├── content.ts          ← snapshot in, visible site content out
 │   │   ├── snapshot.ts         ← loads the build snapshot through content.ts
 │   │   ├── writing.ts          ← getWritingPosts, getWritingPost
 │   │   ├── work.ts             ← getWorkItems, getCaseStudies, getWorkItem
 │   │   └── til.ts              ← getTilEntries
+│   ├── likes-store.ts          ← a visitor's likes in the browser: limit, storage, sending
+│   ├── config.ts               ← site-wide values: name, url, social links, like limit
+│   ├── social-metadata.ts      ← title, description and link preview of a content page
+│   ├── http.ts                 ← which HTTP errors are temporary
 │   ├── work-data.ts            ← static homepage projects
 │   ├── about-data.ts           ← static experience + appearances
 │   └── utils.ts                ← cn() helper

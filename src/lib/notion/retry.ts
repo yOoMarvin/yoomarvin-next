@@ -4,6 +4,7 @@ import {
     isHTTPResponseError,
     isNotionClientError,
 } from '@notionhq/client'
+import { isTemporaryStatus } from '../http'
 
 // Waits of roughly 1, 2 and 4 seconds: long enough to outlast a brief outage,
 // short enough that a request-time like count doesn't hang on a real one.
@@ -13,12 +14,14 @@ const MAX_RETRY_AFTER_MS = 60_000
 
 export type Sleep = (ms: number) => Promise<void>
 
-/** Transient failures of a read: 5xx, rate limits, timeouts and network errors. */
+/**
+ * Failures of a Notion call that may be gone the next time: temporary HTTP
+ * statuses, edit conflicts, timeouts and network errors.
+ */
 export function isTransient(error: unknown): boolean {
     if (isHTTPResponseError(error)) {
         return (
-            error.status >= 500 ||
-            error.status === 429 ||
+            isTemporaryStatus(error.status) ||
             error.code === APIErrorCode.ConflictError
         )
     }
@@ -31,7 +34,20 @@ export function isTransient(error: unknown): boolean {
 }
 
 /**
- * Runs a Notion call again while it fails with an error `canRetry` accepts.
+ * Whether a write that failed like this may have been applied all the same. Not
+ * after a conflict or a rate limit: Notion refused those.
+ */
+export function mayHaveBeenApplied(error: unknown): boolean {
+    if (isHTTPResponseError(error)) {
+        return isTemporaryStatus(error.status) && error.status !== 429
+    }
+    return isTransient(error)
+}
+
+/**
+ * Runs a request again while it fails with an error `canRetry` accepts. Serves
+ * calls to Notion's API and downloads of the files it hosts.
+ *
  * The last error is thrown once the attempts run out — callers must not turn
  * it into an empty result, or a blip becomes a cached 404.
  */
@@ -54,7 +70,7 @@ function backoffMs(attempt: number): number {
     return BASE_DELAY_MS * 2 ** (attempt - 1) * (0.5 + Math.random())
 }
 
-/** How long Notion asked us to wait, which it does when rate limiting. */
+/** How long Notion's API asked us to wait, which it does when rate limiting. */
 function retryAfterMs(error: unknown): number | undefined {
     if (!isHTTPResponseError(error)) return undefined
     const headers = error.headers as Headers

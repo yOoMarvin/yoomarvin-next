@@ -7,10 +7,11 @@ export async function POST(
     request: Request,
     { params }: { params: Promise<{ slug: string }> }
 ) {
-    const { slug } = await params
+    // A slug for writing, a page id for TIL.
+    const { slug: key } = await params
 
-    return handleLike(request, slug, {
-        addLikes: (type, key, count) => addLikes(notion, type, key, count),
+    return handleLike(request, key, {
+        addLikes: (item, count) => addLikes(notion, item, count),
         // Only the counts: pages don't use this tag, so a like never rebuilds
         // one. `expire: 0` because 'max' would serve the old count once more,
         // and a reload right after a like would seem to lose it.

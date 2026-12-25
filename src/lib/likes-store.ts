@@ -1,9 +1,9 @@
-import type { LikeableType } from '@/lib/notion/types'
+import { MAX_LIKES } from '@/lib/config'
+import { isTemporaryStatus } from '@/lib/http'
+import type { LikeableItem, LikeableType } from '@/lib/notion/types'
 
 // Clicks closer together than this are sent as one request.
 const BATCH_MS = 500
-
-export const MAX_LIKES = 10
 
 // Long enough that every like button mounting on the same page shares one
 // request, short enough that counts still look live when you navigate back.
@@ -13,13 +13,11 @@ const COUNTS_TTL_MS = 30_000
 const FIRST_RETRY_MS = 1000
 const MAX_RETRIES = 6
 
-type Counts = Record<string, number>
+// How long a new page trusts the count the last one showed over the server's:
+// enough for a like to get through Notion, short if it never arrived after all.
+const EXPECTED_TTL_MS = 30_000
 
-export interface LikeableItem {
-    type: LikeableType
-    /** Slug for writing, page id for TIL. */
-    slug: string
-}
+type Counts = Record<string, number>
 
 export interface LikesSnapshot {
     /** Every visitor's likes, including this visitor's unconfirmed ones. */
@@ -36,16 +34,10 @@ interface Watcher {
 }
 
 interface ItemState extends LikeableItem {
-    initialLikes: number
-    /** Latest count from the server; null until it has sent one. */
-    confirmed: number | null
-    userLikes: number
-    /** Likes not sent yet. */
-    pending: number
-    /** Likes sent but not answered yet. */
-    inFlight: number
-    /** A count that arrived while likes were in flight. */
-    held: number | null
+    /** The count on screen. Only a rejected like ever lowers it. */
+    shown: number
+    /** Whether a request is in flight. */
+    sending: boolean
     /** Failed sends since the last success. */
     failures: number
     timer: ReturnType<typeof setTimeout> | null
@@ -59,10 +51,33 @@ type PostResult =
 
 interface LikesStoreOptions {
     fetch: (url: string, init?: RequestInit) => Promise<Response>
-    storage: Pick<Storage, 'getItem' | 'setItem'>
+    storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+    isOnline: () => boolean
 }
 
-export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
+/**
+ * A visitor's likes, from click to server. Browser storage is the truth, shared
+ * by every tab and visit. It holds per item:
+ *
+ * - `likes:` how many likes the visitor gave
+ * - `likes-unsent:` those that are not delivered yet
+ * - `likes-expected:` the count shown when some were sent, for a short time, in
+ *   case the next page asks the server before they got there
+ *
+ * Likes leave `likes-unsent:` just before they are sent and return to it if that
+ * fails. So no other tab sends them too, and if the page closes in between they
+ * count as delivered: keepalive makes that likely, and sending them again on
+ * the next visit would count most of them twice.
+ *
+ * A steady count matters more than an exact one: while a page is open its count
+ * never goes down, unless the server rejects a like for good.
+ */
+export function createLikesStore({
+    fetch,
+    storage: browserStorage,
+    isOnline,
+}: LikesStoreOptions) {
+    const storage = withMemoryFallback(browserStorage)
     const items = new Map<string, ItemState>()
     const countRequests = new Map<
         LikeableType,
@@ -96,81 +111,84 @@ export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
         return likes
     }
 
-    async function refresh(item: ItemState, watcher: Watcher) {
+    async function refresh(item: ItemState) {
         try {
-            const count = (await loadCounts(item.type))[item.slug]
-            if (typeof count === 'number') {
-                // It may or may not include likes that are in flight. Wait for
-                // their own reply rather than risk showing them twice.
-                if (item.inFlight > 0) item.held = count
-                else confirm(item, count)
-            }
+            const count = (await loadCounts(item.type))[item.key]
+            if (typeof count === 'number') raise(item, count)
         } catch {
             // Keep showing the count we have.
         }
-        watcher.settled = true
-        notify(item)
     }
 
-    function storageKey({ type, slug }: LikeableItem) {
-        return `likes:${type}:${slug}`
+    function itemId({ type, key }: LikeableItem) {
+        return `${type}:${key}`
     }
 
-    function readUserLikes(item: LikeableItem): number {
-        try {
-            const stored = Number(storage.getItem(storageKey(item))) || 0
-            return Math.min(Math.max(stored, 0), MAX_LIKES)
-        } catch {
-            return 0 // private browsing or unavailable
-        }
+    function readLikes(name: string): number {
+        const stored = Math.floor(Number(storage.get(name))) || 0
+        return Math.min(Math.max(stored, 0), MAX_LIKES)
     }
 
-    function setUserLikes(item: ItemState, userLikes: number) {
-        item.userLikes = userLikes
-        try {
-            storage.setItem(storageKey(item), String(userLikes))
-        } catch {
-            // private browsing or unavailable
-        }
+    const userLikes = (item: LikeableItem) => readLikes(`likes:${itemId(item)}`)
+
+    function setUserLikes(item: LikeableItem, count: number) {
+        storage.set(`likes:${itemId(item)}`, String(count))
+    }
+
+    const unsentLikes = (item: LikeableItem) =>
+        readLikes(`likes-unsent:${itemId(item)}`)
+
+    function setUnsentLikes(item: LikeableItem, count: number) {
+        storage.set(
+            `likes-unsent:${itemId(item)}`,
+            count > 0 ? String(count) : null
+        )
+    }
+
+    /** The count shown when likes were last sent, or 0 once that is too old. */
+    function expectedCount(item: LikeableItem): number {
+        const stored = storage.get(`likes-expected:${itemId(item)}`) ?? ''
+        const [count, until] = stored.split('@').map(Number)
+        return Date.now() < until ? count : 0
+    }
+
+    function setExpectedCount(item: LikeableItem, count: number | null) {
+        storage.set(
+            `likes-expected:${itemId(item)}`,
+            count === null ? null : `${count}@${Date.now() + EXPECTED_TTL_MS}`
+        )
     }
 
     function itemFor(target: LikeableItem, initialLikes = 0): ItemState {
-        const key = storageKey(target)
-        let item = items.get(key)
+        const id = itemId(target)
+        let item = items.get(id)
         if (!item) {
             item = {
                 ...target,
-                initialLikes,
-                confirmed: null,
-                userLikes: 0,
-                pending: 0,
-                inFlight: 0,
-                held: null,
+                shown: 0,
+                sending: false,
                 failures: 0,
                 timer: null,
                 watchers: new Set(),
             }
-            items.set(key, item)
+            raise(item, Math.max(initialLikes, expectedCount(item)))
+            items.set(id, item)
         }
         return item
     }
 
-    function currentCount(item: ItemState): number {
-        return item.confirmed ?? item.initialLikes
-    }
-
     /**
-     * Takes a count from the server. Counts only grow, so a lower one is an
-     * older one: a slow reply, or a cache that hasn't seen the latest like.
+     * Takes a count from the server. A lower one than shown is a slow reply, or
+     * comes from a cache that hasn't seen the latest like.
      */
-    function confirm(item: ItemState, count: number) {
-        item.confirmed = Math.max(item.confirmed ?? 0, count)
+    function raise(item: ItemState, count: number) {
+        item.shown = Math.max(item.shown, count + unsentLikes(item))
     }
 
     function notify(item: ItemState) {
-        const count = currentCount(item) + item.inFlight + item.pending
+        const count = item.shown
         for (const { onChange, settled } of item.watchers) {
-            onChange({ count, userLikes: item.userLikes, settled })
+            onChange({ count, userLikes: userLikes(item), settled })
         }
     }
 
@@ -178,48 +196,52 @@ export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
         if (item.timer) clearTimeout(item.timer)
         item.timer = setTimeout(() => {
             item.timer = null
-            sendNext(item)
+            void send(item)
         }, delay)
     }
 
     /**
-     * Sends one request at a time per item: the server reads, adds and writes
-     * back, so overlapping requests could lose likes. Whatever is pending goes
-     * out when the current request is answered.
+     * Sends an item's unsent likes, unless a request is in flight: the server
+     * reads, adds and writes back, so overlapping requests could lose likes.
+     * Whatever is left goes out when the current request is answered.
      */
-    function sendNext(item: ItemState) {
-        if (item.inFlight === 0) void send(item)
-    }
-
     async function send(item: ItemState) {
-        const count = item.pending
-        if (count === 0) return
+        if (item.sending) return
+        const count = unsentLikes(item)
+        if (count === 0) {
+            item.failures = 0 // another tab has sent them
+            return
+        }
         if (item.timer) clearTimeout(item.timer)
         item.timer = null
-        item.pending = 0
-        item.inFlight += count
-        const result = await post(item, count)
-        item.inFlight -= count
 
-        if (result.outcome === 'accepted') {
-            item.failures = 0
-            confirm(item, result.likes ?? currentCount(item) + count)
-        } else if (result.outcome === 'rejected') {
-            // The server will never count these, so neither should we.
-            item.failures = 0
-            setUserLikes(item, Math.max(item.userLikes - count, 0))
-        } else {
-            item.pending += count
+        setUnsentLikes(item, 0)
+        setExpectedCount(item, item.shown)
+        item.sending = true
+        const result = await post(item, count)
+        item.sending = false
+
+        if (result.outcome === 'failed') {
+            setUnsentLikes(item, unsentLikes(item) + count)
+            setExpectedCount(item, null)
             item.failures += 1
             if (item.failures <= MAX_RETRIES) {
                 schedule(item, FIRST_RETRY_MS * 2 ** (item.failures - 1))
             }
+            return
         }
-        if (item.held !== null && item.inFlight === 0) {
-            confirm(item, item.held)
-            item.held = null
+
+        item.failures = 0
+        if (result.outcome === 'rejected') {
+            // The server will never count these, so neither should we.
+            setUserLikes(item, Math.max(userLikes(item) - count, 0))
+            setExpectedCount(item, null)
+            item.shown -= count
+        } else if (result.likes !== undefined) {
+            raise(item, result.likes)
+            setExpectedCount(item, result.likes)
         }
-        if (result.outcome !== 'failed' && !item.timer) sendNext(item)
+        if (!item.timer) void send(item)
         notify(item)
     }
 
@@ -227,7 +249,7 @@ export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
         const query = item.type === 'til' ? '?type=til' : ''
         let response: Response
         try {
-            response = await fetch(`/api/likes/${item.slug}${query}`, {
+            response = await fetch(`/api/likes/${item.key}${query}`, {
                 method: 'POST',
                 // Lets the request outlive the page.
                 keepalive: true,
@@ -238,8 +260,7 @@ export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
             return { outcome: 'failed' }
         }
         if (!response.ok) {
-            const { status } = response
-            const temporary = status >= 500 || status === 408 || status === 429
+            const temporary = isTemporaryStatus(response.status)
             return { outcome: temporary ? 'failed' : 'rejected' }
         }
         try {
@@ -255,7 +276,7 @@ export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
     return {
         /**
          * Reports an item's likes now and on every change. Call the returned
-         * function when leaving the page: it also sends any pending likes.
+         * function when leaving the page: it also sends any unsent likes.
          */
         watch(
             target: LikeableItem,
@@ -265,43 +286,75 @@ export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
             const item = itemFor(target, initialLikes)
             const watcher: Watcher = { onChange, settled: false }
             item.watchers.add(watcher)
-            // Another tab may have added some since.
-            item.userLikes = Math.max(item.userLikes, readUserLikes(item))
 
-            // Pick up likes that ran out of retries on an earlier visit.
-            if (item.failures > MAX_RETRIES) {
-                item.failures = 0
+            // Pick up likes that an earlier visit could not deliver.
+            if (unsentLikes(item) > 0 && !item.timer && !item.sending) {
+                item.failures = 1
                 schedule(item, BATCH_MS)
             }
             notify(item)
-            void refresh(item, watcher)
+            void refresh(item).then(() => {
+                watcher.settled = true
+                notify(item)
+            })
 
             return () => {
                 item.watchers.delete(watcher)
-                sendNext(item)
+                if (isOnline()) void send(item)
             }
         },
 
         /** Returns the visitor's new like count, or null at the limit. */
         like(target: LikeableItem): number | null {
             const item = itemFor(target)
-            if (item.userLikes >= MAX_LIKES) return null
-            setUserLikes(item, item.userLikes + 1)
-            item.pending += 1
+            const likes = userLikes(item) + 1
+            if (likes > MAX_LIKES) return null
+            setUserLikes(item, likes)
+            setUnsentLikes(item, unsentLikes(item) + 1)
+            item.shown += 1
 
             if (item.failures > MAX_RETRIES) item.failures = 0
             // While a retry is waiting, the like joins it.
             if (item.failures === 0) schedule(item, BATCH_MS)
             notify(item)
-            return item.userLikes
+            return likes
         },
 
         /**
-         * Sends everything pending right away, for when the page may be about
-         * to close and there is no later.
+         * Sends what it can, for when the page may be about to close. Likes
+         * that just failed stay stored instead: if they failed again now,
+         * nobody would be there to notice.
          */
         flush() {
-            for (const item of items.values()) void send(item)
+            if (!isOnline()) return
+            for (const item of items.values()) {
+                if (item.failures === 0) void send(item)
+            }
+        },
+    }
+}
+
+/** Keeps values in memory while the browser refuses to store them. */
+function withMemoryFallback(storage: LikesStoreOptions['storage']) {
+    const memory = new Map<string, string | null>()
+    return {
+        get(name: string): string | null {
+            const kept = memory.get(name)
+            if (kept !== undefined) return kept
+            try {
+                return storage.getItem(name)
+            } catch {
+                return null // private browsing or unavailable
+            }
+        },
+        set(name: string, value: string | null) {
+            try {
+                if (value === null) storage.removeItem(name)
+                else storage.setItem(name, value)
+                memory.delete(name)
+            } catch {
+                memory.set(name, value)
+            }
         },
     }
 }
@@ -310,9 +363,11 @@ export function createLikesStore({ fetch, storage }: LikesStoreOptions) {
 export const likesStore = createLikesStore({
     fetch: (url, init) => fetch(url, init),
     storage: {
-        getItem: (key) => localStorage.getItem(key),
-        setItem: (key, value) => localStorage.setItem(key, value),
+        getItem: (name) => localStorage.getItem(name),
+        setItem: (name, value) => localStorage.setItem(name, value),
+        removeItem: (name) => localStorage.removeItem(name),
     },
+    isOnline: () => navigator.onLine,
 })
 
 if (typeof window !== 'undefined') {

@@ -3,7 +3,7 @@ import { renderBlocks } from '@/components/writing/render-blocks'
 import { LikeButton } from '@/components/writing/like-button'
 import { PostRow } from '@/components/ui/post-row'
 import { SectionHeader } from '@/components/ui/section-header'
-import { sharedOpenGraph, sharedTwitter } from '@/lib/config'
+import { socialMetadata } from '@/lib/social-metadata'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 
@@ -20,25 +20,12 @@ export async function generateMetadata({
     const { slug } = await params
     const post = await getWritingPost(slug)
     if (!post) return {}
-    return {
-        title: post.title,
-        description: post.excerpt,
-        // No `images` key: even an undefined one would override this route's
-        // opengraph-image file.
-        openGraph: {
-            ...sharedOpenGraph,
-            type: 'article',
-            title: post.title,
-            description: post.excerpt,
-            url: `/writing/${post.slug}`,
-            publishedTime: post.date ?? undefined,
-        },
-        twitter: {
-            ...sharedTwitter,
-            title: post.title,
-            description: post.excerpt,
-        },
-    }
+    // No `images`: this route has its own opengraph-image file.
+    return socialMetadata(post, {
+        type: 'article',
+        url: `/writing/${post.slug}`,
+        publishedTime: post.date ?? undefined,
+    })
 }
 
 export default async function WritingPostPage({
@@ -75,7 +62,10 @@ export default async function WritingPostPage({
                 <h1 className="text-3xl font-bold leading-[1.2] -tracking-[0.64px] md:text-4xl lg:text-[2.5rem] text-[var(--text-primary)]">
                     {post.title}
                 </h1>
-                <LikeButton slug={post.slug} initialLikes={post.likes} />
+                <LikeButton
+                    item={{ type: 'writing', key: post.slug }}
+                    initialLikes={post.likes}
+                />
             </div>
 
             <div

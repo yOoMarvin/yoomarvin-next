@@ -1,6 +1,7 @@
 import type { NotionConnection } from './connection'
-import { readLikeable } from './content'
-import type { LikeableType } from './types'
+import { PROPERTIES, readLikeable } from './content'
+import { mayHaveBeenApplied } from './retry'
+import type { LikeableItem, LikeableType } from './types'
 
 /** Every published item's like count, by the key the site likes it by. */
 export async function readLikes(
@@ -21,8 +22,7 @@ export async function readLikes(
  */
 export async function addLikes(
     notion: NotionConnection,
-    type: LikeableType,
-    key: string,
+    { type, key }: LikeableItem,
     count: number
 ): Promise<number | null> {
     // Looked up among the published items instead of by id or slug, so a page
@@ -33,8 +33,21 @@ export async function addLikes(
 
     // Read again so the count is as fresh as possible: Notion can't increment,
     // and a like added since would be overwritten.
-    const page = await notion.getPage(match.id)
-    const likes = readLikeable(type, page).likes + count
-    await notion.updatePage(page.id, { Likes: { number: likes } })
-    return likes
+    const readCount = async () =>
+        readLikeable(type, await notion.getPage(match.id)).likes
+    const likes = (await readCount()) + count
+    try {
+        await notion.updatePage(match.id, {
+            [PROPERTIES.likes]: { number: likes },
+        })
+        return likes
+    } catch (error) {
+        // Only the reply may have been lost. Reporting a failure would make the
+        // browser send the likes again, so check whether they were counted.
+        if (mayHaveBeenApplied(error)) {
+            const current = await readCount().catch(() => 0)
+            if (current >= likes) return current
+        }
+        throw error
+    }
 }

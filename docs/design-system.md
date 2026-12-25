@@ -2,7 +2,8 @@
 
 ## Philosophy
 
-Zinc only. No accent color. No brand color. Let the work provide the color.
+Zinc only. No accent color, except the red like heart below. No brand color. Let
+the work provide the color.
 Hierarchy through weight and size, not hue.
 
 ## Color Tokens
@@ -53,7 +54,8 @@ defined in the `@theme` block of `globals.css`. Don't use red anywhere else.
 - Never use: gray, slate, neutral, stone scales. Only zinc.
 - Never hardcode hex values in components.
 - Never add a color not listed here without updating this document first.
-- No accent color. No brand color. Let the work provide the color.
+- No accent color, except the like heart. No brand color. Let the work provide
+  the color.
 
 ## Typography
 
