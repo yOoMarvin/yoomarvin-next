@@ -21,12 +21,11 @@ import fs from 'node:fs/promises'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { loadEnvConfig } from '@next/env'
-import { Client } from '@notionhq/client'
 import type {
     PageObjectResponse,
     BlockObjectResponse,
-    PartialBlockObjectResponse,
 } from '@notionhq/client/build/src/api-endpoints'
+import { connectToNotion } from '../src/lib/notion/connection'
 import type {
     ContentSnapshot,
     DatabaseSnapshot,
@@ -60,87 +59,7 @@ const NOTION_HOST_PATTERNS = [
 
 type NotionUrl = { url: string; pathname: string }
 
-function requireEnv(name: string): string {
-    const value = process.env[name]
-    if (!value)
-        throw new Error(`Missing required environment variable: ${name}`)
-    return value
-}
-
-const notion = new Client({ auth: requireEnv('NOTION_TOKEN') })
-
-async function resolveDataSourceId(databaseId: string): Promise<string> {
-    const db = await notion.databases.retrieve({ database_id: databaseId })
-    const dataSources = (db as Record<string, unknown>).data_sources as
-        | Array<{ id: string }>
-        | undefined
-    if (!dataSources?.length) {
-        throw new Error(
-            `No data sources found on database ${databaseId}. ` +
-                'Ensure the database is shared with the integration.'
-        )
-    }
-    return dataSources[0].id
-}
-
-async function queryAllPages(
-    dataSourceId: string,
-    options: { publishedOnly: boolean }
-): Promise<PageObjectResponse[]> {
-    const results: PageObjectResponse[] = []
-    let cursor: string | undefined
-    do {
-        const response = await notion.dataSources.query({
-            data_source_id: dataSourceId,
-            // Mirrors the filter and sort the app's data layer used to send
-            // itself. Keeping them identical is what lets the app read the
-            // snapshot without re-sorting or re-filtering.
-            filter: options.publishedOnly
-                ? { property: 'Status', select: { equals: 'Published' } }
-                : undefined,
-            sorts: [{ property: 'Date', direction: 'descending' }],
-            start_cursor: cursor,
-            page_size: 100,
-        })
-        for (const page of response.results) {
-            if ('properties' in page) results.push(page as PageObjectResponse)
-        }
-        cursor = response.has_more
-            ? (response.next_cursor ?? undefined)
-            : undefined
-    } while (cursor)
-    return results
-}
-
-/**
- * Fetches a block tree, nesting children under `children` — the same shape the
- * app's renderer expects, so the result can be stored in the snapshot as-is.
- */
-async function listAllBlocks(blockId: string): Promise<NotionBlock[]> {
-    const blocks: NotionBlock[] = []
-    let cursor: string | undefined
-    do {
-        const response = await notion.blocks.children.list({
-            block_id: blockId,
-            start_cursor: cursor,
-            page_size: 100,
-        })
-        for (const block of response.results as Array<
-            BlockObjectResponse | PartialBlockObjectResponse
-        >) {
-            if (!('type' in block)) continue
-            blocks.push(
-                block.has_children
-                    ? { ...block, children: await listAllBlocks(block.id) }
-                    : block
-            )
-        }
-        cursor = response.has_more
-            ? (response.next_cursor ?? undefined)
-            : undefined
-    } while (cursor)
-    return blocks
-}
+const notion = connectToNotion()
 
 function flattenBlocks(blocks: NotionBlock[]): NotionBlock[] {
     return blocks.flatMap((block) => [
@@ -238,28 +157,14 @@ async function fileExists(p: string): Promise<boolean> {
     }
 }
 
-const DATABASES: Array<{
-    key: SnapshotKey
-    env: string
-    // Work has no Status filter in Notion; the app drops archived items in
-    // memory instead. Writing and TIL filter at the query.
-    publishedOnly: boolean
-}> = [
-    { key: 'writing', env: 'NOTION_WRITING_DB_ID', publishedOnly: true },
-    { key: 'work', env: 'NOTION_WORK_DB_ID', publishedOnly: false },
-    { key: 'til', env: 'NOTION_TIL_DB_ID', publishedOnly: true },
-]
+const DATABASES: SnapshotKey[] = ['writing', 'work', 'til']
 
-async function crawlDatabase(
-    env: string,
-    publishedOnly: boolean
-): Promise<DatabaseSnapshot> {
-    const dataSourceId = await resolveDataSourceId(requireEnv(env))
-    const pages = await queryAllPages(dataSourceId, { publishedOnly })
+async function crawlDatabase(key: SnapshotKey): Promise<DatabaseSnapshot> {
+    const pages = await notion.getPages(key)
 
     const blocks: Record<string, NotionBlock[]> = {}
     for (const page of pages) {
-        blocks[page.id] = await listAllBlocks(page.id)
+        blocks[page.id] = await notion.getBlocks(page.id)
     }
 
     return { pages, blocks }
@@ -273,8 +178,8 @@ async function crawl(): Promise<ContentSnapshot> {
     // Sequential on purpose. Notion allows ~3 requests/second and Vercel builds
     // on a single worker; running the three databases in parallel is what used
     // to push this over the limit.
-    for (const { key, env, publishedOnly } of DATABASES) {
-        const result = await crawlDatabase(env, publishedOnly)
+    for (const key of DATABASES) {
+        const result = await crawlDatabase(key)
         snapshot[key] = result
         console.log(`  ${key}: ${result.pages.length} page(s)`)
     }
@@ -290,7 +195,7 @@ function collectNotionUrls(snapshot: ContentSnapshot): NotionUrl[] {
         if (cover) rawUrls.push(cover)
     }
 
-    for (const { key } of DATABASES) {
+    for (const key of DATABASES) {
         for (const blocks of Object.values(snapshot[key].blocks)) {
             for (const block of flattenBlocks(blocks)) {
                 rawUrls.push(...extractBlockUrls(block))

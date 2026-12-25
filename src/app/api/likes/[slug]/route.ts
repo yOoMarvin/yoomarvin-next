@@ -1,14 +1,8 @@
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
 import { notion } from '@/lib/notion/client'
-import { getWritingDbId, getTilDbId } from '@/lib/notion/config'
-import { resolveDataSourceId } from '@/lib/notion/resolve-data-source-id'
 import { getLikes } from '@/lib/notion/likes'
 import type { LikeableType, PageObjectResponse } from '@/lib/notion/types'
-
-function getDbId(type: LikeableType): string {
-    return type === 'til' ? getTilDbId() : getWritingDbId()
-}
 
 function parseType(request: Request): LikeableType {
     const { searchParams } = new URL(request.url)
@@ -22,26 +16,17 @@ async function findPage(
 ): Promise<PageObjectResponse | null> {
     if (type === 'til') {
         try {
-            const page = await notion.pages.retrieve({ page_id: slug })
-            return page as PageObjectResponse
+            return await notion.getPage(slug)
         } catch {
             return null
         }
     }
 
-    const dataSourceId = await resolveDataSourceId(getDbId(type))
-    const response = await notion.dataSources.query({
-        data_source_id: dataSourceId,
-        filter: {
-            and: [
-                { property: 'Slug', rich_text: { equals: slug } },
-                { property: 'Status', select: { equals: 'Published' } },
-            ],
-        },
+    const [page] = await notion.getPages(type, {
+        property: 'Slug',
+        rich_text: { equals: slug },
     })
-    return response.results.length
-        ? (response.results[0] as PageObjectResponse)
-        : null
+    return page ?? null
 }
 
 /**
@@ -103,12 +88,7 @@ export async function POST(
             props.Likes?.type === 'number' ? (props.Likes.number ?? 0) : 0
         const newTotal = currentLikes + count
 
-        await notion.pages.update({
-            page_id: page.id,
-            properties: {
-                Likes: { number: newTotal },
-            },
-        })
+        await notion.updatePage(page.id, { Likes: { number: newTotal } })
 
         // Only the likes map — page caches deliberately stay untouched so
         // posts remain static (see docs/architecture.md).
