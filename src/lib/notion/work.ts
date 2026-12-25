@@ -1,55 +1,33 @@
 import 'server-only'
 import { cacheLife, cacheTag } from 'next/cache'
-import { getSnapshotPages, getSnapshotBlocks } from './content'
-import { localizeNotionUrl } from './localize-url'
-import type {
-    PageObjectResponse,
-    WorkItem,
-    WorkMeta,
-    WorkType,
-    WorkStatus,
-} from './types'
+import { siteContent } from './snapshot'
+import type { CaseStudy, CaseStudyMeta, WorkMeta, WorkType } from './types'
 
-const SECTION_ORDER: WorkType[] = ['Personal', 'Inhouse', 'Freelance', 'Others']
-
+/** Every work item the site lists, with where it links. */
 export async function getWorkItems(): Promise<WorkMeta[]> {
     'use cache'
     cacheLife('max')
     cacheTag('work')
 
-    // Filter out archived items in memory. Once a "Status" select property
-    // is added to the Notion work database, the snapshot crawl can filter at
-    // the query the way it does for writing and TIL.
-    return getSnapshotPages('work')
-        .map((page) => pageToMeta(page as PageObjectResponse))
-        .filter((item) => item.status !== 'Archived')
-        .sort(sortByDateDesc)
+    return siteContent.work
 }
 
-export async function getWorkItem(slug: string): Promise<WorkItem | null> {
+/** The work items that have a page at `/work/[slug]`. */
+export async function getCaseStudies(): Promise<CaseStudyMeta[]> {
+    'use cache'
+    cacheLife('max')
+    cacheTag('work')
+
+    return siteContent.caseStudies.map(({ blocks: _blocks, ...meta }) => meta)
+}
+
+export async function getWorkItem(slug: string): Promise<CaseStudy | null> {
     'use cache'
     cacheLife('max')
     cacheTag('work', `work:${slug}`)
 
-    const items = await getWorkItems()
-    const match = items.find(
-        (item) =>
-            item.linkMode === 'Internal' &&
-            item.slug === slug &&
-            item.status === 'Published'
-    )
-    // Only a missing match means "no such item" — see the note in writing.ts
-    // on why fetch errors must not be swallowed into a null here.
-    if (!match) return null
-
-    return { ...match, blocks: getSnapshotBlocks('work', match.id) }
-}
-
-export async function getWorkStaticParams(): Promise<Array<{ slug: string }>> {
-    const items = await getWorkItems()
-    return items
-        .filter((item) => item.linkMode === 'Internal' && item.slug)
-        .map((item) => ({ slug: item.slug }))
+    // Null only ever means "no such case study" — see the note in writing.ts.
+    return siteContent.caseStudies.find((item) => item.slug === slug) ?? null
 }
 
 export function groupWorkSections(
@@ -61,115 +39,6 @@ export function groupWorkSections(
         Freelance: [],
         Others: [],
     }
-
-    for (const item of items) {
-        groups[item.type].push(item)
-    }
-
-    for (const type of SECTION_ORDER) {
-        groups[type].sort(sortByDateDesc)
-    }
-
+    for (const item of items) groups[item.type].push(item)
     return groups
-}
-
-function sortByDateDesc(a: WorkMeta, b: WorkMeta): number {
-    const aTime = a.date ? new Date(a.date).getTime() : 0
-    const bTime = b.date ? new Date(b.date).getTime() : 0
-    return bTime - aTime
-}
-
-function pageToMeta(page: PageObjectResponse): WorkMeta {
-    const props = page.properties
-    const title =
-        props.Title?.type === 'title'
-            ? (props.Title.title[0]?.plain_text ?? 'Untitled')
-            : 'Untitled'
-    // Lowercase in the work database, unlike `Slug` in the writing one.
-    const notionSlug =
-        props.slug?.type === 'rich_text'
-            ? (props.slug.rich_text[0]?.plain_text ?? '')
-            : ''
-    const slug = notionSlug || slugify(title)
-
-    return {
-        id: page.id,
-        title,
-        slug,
-        status:
-            props.Status?.type === 'select'
-                ? ((props.Status.select?.name as WorkStatus) ?? 'Draft')
-                : 'Draft',
-        type:
-            props.Type?.type === 'select' &&
-            isWorkType(props.Type.select?.name ?? '')
-                ? (props.Type.select?.name as WorkType)
-                : 'Others',
-        date:
-            props.Date?.type === 'date'
-                ? (props.Date.date?.start ?? null)
-                : null,
-        dateEnd:
-            props.Date?.type === 'date' ? (props.Date.date?.end ?? null) : null,
-        excerpt:
-            props.Excerpt?.type === 'rich_text'
-                ? (props.Excerpt.rich_text[0]?.plain_text ?? '')
-                : '',
-        coverImage: getCoverImage(props.CoverImage),
-        linkMode:
-            props.LinkMode?.type === 'select' &&
-            props.LinkMode.select?.name === 'External'
-                ? 'External'
-                : 'Internal',
-        externalUrl:
-            props.ExternalUrl?.type === 'url'
-                ? (props.ExternalUrl.url ?? '')
-                : '',
-        icon: getIconName(props.Icon),
-    }
-}
-
-function slugify(value: string): string {
-    return value
-        .toLowerCase()
-        .trim()
-        .replace(/['"]/g, '')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-}
-
-function isWorkType(value: string): value is WorkType {
-    return (
-        value === 'Personal' ||
-        value === 'Inhouse' ||
-        value === 'Freelance' ||
-        value === 'Others'
-    )
-}
-
-function getCoverImage(
-    property: PageObjectResponse['properties'][string] | undefined
-): string | null {
-    if (!property || property.type !== 'files' || property.files.length === 0) {
-        return null
-    }
-
-    const file = property.files[0]
-    if (file.type === 'external') return localizeNotionUrl(file.external.url)
-    if (file.type === 'file') return localizeNotionUrl(file.file.url)
-    return null
-}
-
-function getIconName(
-    property: PageObjectResponse['properties'][string] | undefined
-): string {
-    if (!property) return ''
-    if (property.type === 'rich_text') {
-        return property.rich_text[0]?.plain_text?.trim() ?? ''
-    }
-    // Backward-compatible fallback in case older entries still use select.
-    if (property.type === 'select') {
-        return property.select?.name?.trim() ?? ''
-    }
-    return ''
 }

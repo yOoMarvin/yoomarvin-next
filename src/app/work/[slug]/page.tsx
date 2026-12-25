@@ -1,36 +1,31 @@
-import type { Metadata } from 'next'
+import type { Metadata, ResolvingMetadata } from 'next'
 import { notFound } from 'next/navigation'
 import { renderBlocks } from '@/components/writing/render-blocks'
 import { SectionHeader } from '@/components/ui/section-header'
 import { AppearanceRow } from '@/components/ui/appearance-row'
-import {
-    getWorkItem,
-    getWorkItems,
-    getWorkStaticParams,
-} from '@/lib/notion/work'
-import {
-    getWorkItemHref,
-    formatWorkDateRange,
-    formatWorkYearRange,
-} from '@/lib/utils'
+import { getCaseStudies, getWorkItem, getWorkItems } from '@/lib/notion/work'
+import { socialMetadata } from '@/lib/social-metadata'
+import { formatWorkDateRange, formatWorkYearRange } from '@/lib/utils'
 
 export async function generateStaticParams() {
-    return getWorkStaticParams()
+    const caseStudies = await getCaseStudies()
+    return caseStudies.map(({ slug }) => ({ slug }))
 }
 
-export async function generateMetadata({
-    params,
-}: {
-    params: Promise<{ slug: string }>
-}): Promise<Metadata> {
+export async function generateMetadata(
+    { params }: { params: Promise<{ slug: string }> },
+    parent: ResolvingMetadata
+): Promise<Metadata> {
     const { slug } = await params
     const item = await getWorkItem(slug)
     if (!item) return {}
 
-    return {
-        title: item.title,
-        description: item.excerpt,
-    }
+    return socialMetadata(item, {
+        type: 'website',
+        url: item.href,
+        // Case studies have no image file of their own.
+        images: (await parent).openGraph?.images,
+    })
 }
 
 export default async function WorkCaseStudyPage({
@@ -51,9 +46,7 @@ export default async function WorkCaseStudyPage({
     const related = allItems
         .filter(
             (candidate) =>
-                candidate.status === 'Published' &&
-                candidate.type === item.type &&
-                candidate.id !== item.id
+                candidate.type === item.type && candidate.id !== item.id
         )
         .slice(0, 5)
 
@@ -98,7 +91,7 @@ export default async function WorkCaseStudyPage({
                                         relatedItem.dateEnd
                                     ) ?? ''
                                 }
-                                href={getWorkItemHref(relatedItem)}
+                                href={relatedItem.href}
                             />
                         ))}
                     </div>

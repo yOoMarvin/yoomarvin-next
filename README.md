@@ -7,7 +7,7 @@ The code that powers [marvinmessenzehl.com](https://marvinmessenzehl.com).
 - **Framework**: [Next.js](https://nextjs.org/) (App Router, React 19)
 - **Language**: TypeScript (strict mode)
 - **Styling**: [Tailwind CSS](https://tailwindcss.com) v4
-- **Content**: [Notion API](https://developers.notion.com/) for writing, static data files for work
+- **Content**: [Notion API](https://developers.notion.com/) for writing, work and TIL; a static file for the homepage projects
 - **Animation**: [Motion](https://motion.dev/)
 - **Icons**: [Iconoir](https://iconoir.com/)
 - **Deployment**: [Vercel](https://vercel.com)
@@ -39,9 +39,9 @@ Open [localhost:3000](http://localhost:3000).
 No Notion credentials? Check your changes with the invented sample content:
 
 ```bash
+npm test
 npm run sample-content
 npm run typecheck
-npm test
 npm run build:sample
 ```
 

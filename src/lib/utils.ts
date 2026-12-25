@@ -35,13 +35,3 @@ export function formatWorkYearRange(
     const eYear = new Date(end).getFullYear()
     return sYear === eYear ? String(sYear) : `${sYear} – ${eYear}`
 }
-
-export function getWorkItemHref(item: {
-    linkMode: string
-    externalUrl: string
-    slug: string
-}): string {
-    if (item.linkMode === 'External' && item.externalUrl)
-        return item.externalUrl
-    return item.slug ? `/work/${item.slug}` : '/work'
-}

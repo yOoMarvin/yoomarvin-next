@@ -3,20 +3,10 @@ import type {
     BlockObjectResponse,
 } from '@notionhq/client/build/src/api-endpoints'
 
-export type PostStatus =
-    | 'Proposal'
-    | 'Ready to draft'
-    | 'Needs input'
-    | 'Ready for review'
-    | 'Draft'
-    | 'Published'
-    | 'Archived'
-
 export interface PostMeta {
     id: string
     title: string
     slug: string
-    status: PostStatus
     date: string | null
     excerpt: string
     likes: number
@@ -27,32 +17,31 @@ export interface Post extends PostMeta {
 }
 
 export type WorkType = 'Personal' | 'Inhouse' | 'Freelance' | 'Others'
-export type WorkLinkMode = 'Internal' | 'External'
-export type WorkStatus = 'Draft' | 'Published' | 'Archived'
-
 export interface WorkMeta {
     id: string
     title: string
-    slug: string
-    status: WorkStatus
+    /** Where the item opens: its case study page or an external URL. */
+    href: string
     type: WorkType
     date: string | null
     dateEnd: string | null
     excerpt: string
     coverImage: string | null
-    linkMode: WorkLinkMode
-    externalUrl: string
     icon: string
 }
 
-export interface WorkItem extends WorkMeta {
+/** A work item with a page of its own at `/work/[slug]`. */
+export interface CaseStudyMeta extends WorkMeta {
+    slug: string
+}
+
+export interface CaseStudy extends CaseStudyMeta {
     blocks: NotionBlock[]
 }
 
 export interface TilMeta {
     id: string
     title: string
-    status: PostStatus
     date: string | null
     likes: number
 }
@@ -69,11 +58,17 @@ export type { PageObjectResponse, BlockObjectResponse }
 
 export type LikeableType = 'writing' | 'til'
 
+export interface LikeableItem {
+    type: LikeableType
+    /** Slug for writing, page id for TIL. */
+    key: string
+}
+
 /**
  * A build-time copy of everything the site renders from Notion. The prebuild
  * asset sync already walks every page and block, so it writes this out and the
  * app reads it instead of crawling Notion a second time — see the note in
- * `content.ts`.
+ * `snapshot.ts`.
  */
 export interface DatabaseSnapshot {
     pages: PageObjectResponse[]

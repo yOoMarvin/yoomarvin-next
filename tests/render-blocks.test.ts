@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { renderBlocks } from '../src/components/writing/render-blocks'
 import type { NotionBlock } from '../src/lib/notion/types'
-import assetManifest from '../src/generated/notion-asset-manifest.json'
 
 let nextId = 0
 
@@ -98,23 +97,22 @@ test('video share links become embeddable players', () => {
     }
 })
 
-test('Notion-hosted images are served from the downloaded copy', () => {
-    // Taken from whichever manifest is installed: sample or a real crawl.
-    const [entry] = Object.entries(assetManifest)
-    assert.ok(entry, 'the installed asset manifest is empty')
-    const [pathname, localPath] = entry
-
-    const html = render(
+test('downloaded images and videos are served from their local path', () => {
+    const image = render(
         block('image', {
             type: 'file',
-            file: {
-                url: `https://notion-files.example${pathname}?X-Amz-Signature=expired`,
-            },
+            file: { url: '/notion-assets/photo.png' },
             caption: text('A caption'),
         })
     )
+    const video = render(
+        block('video', {
+            type: 'file',
+            file: { url: '/notion-assets/demo.mp4' },
+        })
+    )
 
-    assert.ok(html.includes(`src="${localPath}"`))
-    assert.ok(html.includes('alt="A caption"'))
-    assert.doesNotMatch(html, /X-Amz-Signature/)
+    assert.match(image, /<img src="\/notion-assets\/photo\.png"/)
+    assert.match(image, /alt="A caption"/)
+    assert.match(video, /<source src="\/notion-assets\/demo\.mp4"/)
 })

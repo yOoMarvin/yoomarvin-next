@@ -2,7 +2,8 @@
 
 ## Philosophy
 
-Zinc only. No accent color. No brand color. Let the work provide the color.
+Zinc only. No accent color, except the red like heart below. No brand color. Let
+the work provide the color.
 Hierarchy through weight and size, not hue.
 
 ## Color Tokens
@@ -41,12 +42,20 @@ Never use raw zinc classes for color — that bypasses the token system and brea
 | `--border-default` | Section dividers, card outlines, major structural lines.                                       | zinc-200 | zinc-800 |
 | `--border-subtle`  | Separators between list items. Nearly invisible — implies structure without drawing attention. | zinc-100 | zinc-900 |
 
+### Like heart — the one exception to zinc
+
+The like button's heart, count and particles are red, and the heart deepens as a
+visitor adds likes: `red-400`, `red-450`, `red-500`, `red-550`, `red-600`.
+Tailwind has no half steps, so `--color-red-450` and `--color-red-550` are
+defined in the `@theme` block of `globals.css`. Don't use red anywhere else.
+
 ### Rules
 
 - Never use: gray, slate, neutral, stone scales. Only zinc.
 - Never hardcode hex values in components.
 - Never add a color not listed here without updating this document first.
-- No accent color. No brand color. Let the work provide the color.
+- No accent color, except the like heart. No brand color. Let the work provide
+  the color.
 
 ## Typography
 

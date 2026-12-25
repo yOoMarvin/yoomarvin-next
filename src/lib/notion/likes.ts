@@ -1,61 +1,53 @@
-import 'server-only'
-import { cacheLife, cacheTag } from 'next/cache'
-import { notion } from './client'
-import { notionRequest } from './request'
-import { getTilDbId, getWritingDbId } from './config'
-import { resolveDataSourceId } from './resolve-data-source-id'
-import type { LikeableType, PageObjectResponse } from './types'
+import type { NotionConnection } from './connection'
+import { PROPERTIES, readLikeable } from './content'
+import { mayHaveBeenApplied } from './retry'
+import type { LikeableItem, LikeableType } from './types'
 
-/**
- * Every like count for a content type, keyed by the identifier the client
- * likes against — slug for writing, page id for TIL.
- *
- * /til mounts one LikeButton per entry, and each used to fetch its own count.
- * A single page view therefore cost 29 Notion requests against a ~3 req/s
- * limit, competing with the build for the same budget. One query serves the
- * whole page instead.
- *
- * Cached with the 'seconds' profile rather than 'max': counts should still
- * read as live (see docs/architecture.md), but concurrent readers now collapse
- * onto one Notion request instead of each issuing their own.
- */
-export async function getLikes(
+/** Every published item's like count, by the key the site likes it by. */
+export async function readLikes(
+    notion: NotionConnection,
     type: LikeableType
 ): Promise<Record<string, number>> {
-    'use cache'
-    cacheLife('seconds')
-    cacheTag('likes', `likes:${type}`)
-
-    const dataSourceId = await resolveDataSourceId(
-        type === 'til' ? getTilDbId() : getWritingDbId()
-    )
-    const response = await notionRequest(() =>
-        notion.dataSources.query({
-            data_source_id: dataSourceId,
-            filter: {
-                property: 'Status',
-                select: { equals: 'Published' },
-            },
-        })
-    )
-
-    const likes: Record<string, number> = {}
-    for (const result of response.results) {
-        const page = result as PageObjectResponse
-        const key = type === 'til' ? page.id : slugOf(page)
-        if (key) likes[key] = likeCountOf(page)
+    const counts: Record<string, number> = {}
+    for (const page of await notion.getPages(type)) {
+        const { key, likes } = readLikeable(type, page)
+        if (key) counts[key] = likes
     }
-    return likes
+    return counts
 }
 
-function slugOf(page: PageObjectResponse): string {
-    const slug = page.properties.Slug
-    return slug?.type === 'rich_text'
-        ? (slug.rich_text[0]?.plain_text ?? '')
-        : ''
-}
+/**
+ * Adds likes to a published post or TIL entry and returns its new count, or
+ * null if there is no such item. Anything else that goes wrong throws.
+ */
+export async function addLikes(
+    notion: NotionConnection,
+    { type, key }: LikeableItem,
+    count: number
+): Promise<number | null> {
+    // Looked up among the published items instead of by id or slug, so a page
+    // from another database, a draft or an invalid id is simply not found.
+    const pages = await notion.getPages(type)
+    const match = pages.find((page) => readLikeable(type, page).key === key)
+    if (!match) return null
 
-function likeCountOf(page: PageObjectResponse): number {
-    const likes = page.properties.Likes
-    return likes?.type === 'number' ? (likes.number ?? 0) : 0
+    // Read again so the count is as fresh as possible: Notion can't increment,
+    // and a like added since would be overwritten.
+    const readCount = async () =>
+        readLikeable(type, await notion.getPage(match.id)).likes
+    const likes = (await readCount()) + count
+    try {
+        await notion.updatePage(match.id, {
+            [PROPERTIES.likes]: { number: likes },
+        })
+        return likes
+    } catch (error) {
+        // Only the reply may have been lost. Reporting a failure would make the
+        // browser send the likes again, so check whether they were counted.
+        if (mayHaveBeenApplied(error)) {
+            const current = await readCount().catch(() => 0)
+            if (current >= likes) return current
+        }
+        throw error
+    }
 }

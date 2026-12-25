@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Code } from 'iconoir-react'
 import type { WorkMeta } from '@/lib/notion/types'
-import { isExternalHref, getWorkItemHref } from '@/lib/utils'
+import { isExternalHref } from '@/lib/utils'
 import { iconMap } from '@/lib/work-icons'
 
 interface PersonalProjectItemProps {
@@ -9,13 +9,12 @@ interface PersonalProjectItemProps {
 }
 
 export function PersonalProjectItem({ item }: PersonalProjectItemProps) {
-    const href = getWorkItemHref(item)
-    const isExternal = isExternalHref(href)
+    const isExternal = isExternalHref(item.href)
     const Icon = item.icon ? iconMap[item.icon] : null
 
     return (
         <Link
-            href={href}
+            href={item.href}
             target={isExternal ? '_blank' : undefined}
             rel={isExternal ? 'noopener noreferrer' : undefined}
             className="group flex items-start gap-4"
