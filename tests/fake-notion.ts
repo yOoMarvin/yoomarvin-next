@@ -71,6 +71,7 @@ export class FakeNotion {
     maxConcurrentRequests = 0
 
     private readonly failures: Failure[] = []
+    private writeFailure: Failure | undefined
     private openRequests = 0
 
     constructor(private readonly content: FakeContent = {}) {}
@@ -78,6 +79,11 @@ export class FakeNotion {
     /** Makes the next requests fail, one per given failure. */
     failNext(...failures: Failure[]): void {
         this.failures.push(...failures)
+    }
+
+    /** Makes every write fail, while reads keep working. */
+    failWrites(failure: Failure): void {
+        this.writeFailure = failure
     }
 
     get options(): NotionConnectionOptions {
@@ -115,7 +121,9 @@ export class FakeNotion {
             }
             this.requests.push(request)
 
-            const failure = this.failures.shift()
+            const failure =
+                this.failures.shift() ??
+                (request.method === 'PATCH' ? this.writeFailure : undefined)
             return failure
                 ? await failure()
                 : this.respond(request, searchParams)
@@ -224,28 +232,17 @@ function paginate(
 }
 
 interface FakeFilter {
-    and?: FakeFilter[]
     property?: string
     select?: { equals: string }
-    rich_text?: { equals: string }
 }
 
 function matches(page: FakePage, rawFilter: unknown): boolean {
     if (rawFilter === undefined) return true
     const filter = rawFilter as FakeFilter
-    if (filter.and) return filter.and.every((part) => matches(page, part))
-
     const property = page.properties[filter.property ?? ''] as
-        | {
-              select?: { name: string }
-              rich_text?: Array<{ plain_text: string }>
-          }
+        | { select?: { name: string } }
         | undefined
     if (filter.select) return property?.select?.name === filter.select.equals
-    if (filter.rich_text) {
-        const text = property?.rich_text?.map((t) => t.plain_text).join('')
-        return text === filter.rich_text.equals
-    }
     throw new Error(
         `Fake Notion can't apply filter ${JSON.stringify(rawFilter)}`
     )

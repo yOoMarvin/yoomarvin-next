@@ -30,13 +30,7 @@ const DATABASES: Record<SnapshotKey, { env: string; publishedOnly: boolean }> =
         til: { env: 'NOTION_TIL_DB_ID', publishedOnly: true },
     }
 
-/** A condition on one property, e.g. `{ property: 'Slug', rich_text: … }`. */
-export type PagePropertyFilter = Extract<
-    NonNullable<QueryDataSourceParameters['filter']>,
-    { property: string }
->
-
-const PUBLISHED: PagePropertyFilter = {
+const PUBLISHED: QueryDataSourceParameters['filter'] = {
     property: 'Status',
     select: { equals: 'Published' },
 }
@@ -110,23 +104,18 @@ export function connectToNotion({
 
     /**
      * Every page of a database, newest first. Drafts are left out, except for
-     * work. `where` narrows the result further. The snapshot keeps this filter
-     * and order, so the app reads it without filtering or sorting again.
+     * work. The snapshot keeps this filter and order, so the app reads it
+     * without filtering or sorting again.
      */
-    async function getPages(
-        key: SnapshotKey,
-        where?: PagePropertyFilter
-    ): Promise<PageObjectResponse[]> {
-        const conditions = [
-            ...(DATABASES[key].publishedOnly ? [PUBLISHED] : []),
-            ...(where ? [where] : []),
-        ]
+    async function getPages(key: SnapshotKey): Promise<PageObjectResponse[]> {
         const dataSourceId = await resolveDataSourceId(key)
         const results = await collect((start_cursor) =>
             read(() =>
                 client.dataSources.query({
                     data_source_id: dataSourceId,
-                    filter: conditions.length ? { and: conditions } : undefined,
+                    filter: DATABASES[key].publishedOnly
+                        ? PUBLISHED
+                        : undefined,
                     sorts: [{ property: 'Date', direction: 'descending' }],
                     start_cursor,
                     page_size: 100,

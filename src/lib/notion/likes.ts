@@ -1,44 +1,40 @@
-import 'server-only'
-import { cacheLife, cacheTag } from 'next/cache'
-import { notion } from './client'
-import type { LikeableType, PageObjectResponse } from './types'
+import type { NotionConnection } from './connection'
+import { readLikeable } from './content'
+import type { LikeableType } from './types'
 
-/**
- * Every like count for a content type, keyed by the identifier the client
- * likes against — slug for writing, page id for TIL.
- *
- * /til mounts one LikeButton per entry, and each used to fetch its own count.
- * A single page view therefore cost 29 Notion requests against a ~3 req/s
- * limit, competing with the build for the same budget. One read of the
- * database serves the whole page instead.
- *
- * Cached with the 'seconds' profile rather than 'max': counts should still
- * read as live (see docs/architecture.md), but concurrent readers now collapse
- * onto one Notion request instead of each issuing their own.
- */
-export async function getLikes(
+/** Every published item's like count, by the key the site likes it by. */
+export async function readLikes(
+    notion: NotionConnection,
     type: LikeableType
 ): Promise<Record<string, number>> {
-    'use cache'
-    cacheLife('seconds')
-    cacheTag('likes', `likes:${type}`)
-
-    const likes: Record<string, number> = {}
+    const counts: Record<string, number> = {}
     for (const page of await notion.getPages(type)) {
-        const key = type === 'til' ? page.id : slugOf(page)
-        if (key) likes[key] = likeCountOf(page)
+        const { key, likes } = readLikeable(type, page)
+        if (key) counts[key] = likes
     }
+    return counts
+}
+
+/**
+ * Adds likes to a published post or TIL entry and returns its new count, or
+ * null if there is no such item. Anything else that goes wrong throws.
+ */
+export async function addLikes(
+    notion: NotionConnection,
+    type: LikeableType,
+    key: string,
+    count: number
+): Promise<number | null> {
+    // Looked up among the published items instead of by id or slug, so a page
+    // from another database, a draft or an invalid id is simply not found.
+    const pages = await notion.getPages(type)
+    const match = pages.find((page) => readLikeable(type, page).key === key)
+    if (!match) return null
+
+    // Read again so the count is as fresh as possible: Notion can't increment,
+    // and a like added since would be overwritten.
+    const page = await notion.getPage(match.id)
+    const likes = readLikeable(type, page).likes + count
+    await notion.updatePage(page.id, { Likes: { number: likes } })
     return likes
-}
-
-function slugOf(page: PageObjectResponse): string {
-    const slug = page.properties.Slug
-    return slug?.type === 'rich_text'
-        ? (slug.rich_text[0]?.plain_text ?? '')
-        : ''
-}
-
-function likeCountOf(page: PageObjectResponse): number {
-    const likes = page.properties.Likes
-    return likes?.type === 'number' ? (likes.number ?? 0) : 0
 }
