@@ -34,8 +34,8 @@ const DRAFT_WORK_ID = '00000000-0000-4000-8000-000000000205'
 const ARCHIVED_WORK_ID = '00000000-0000-4000-8000-000000000206'
 const TIL_ID = '00000000-0000-4000-8000-000000000301'
 
-const IMAGE_PATHNAME = '/sample/cover.png'
-const IMAGE_URL = `https://prod-files-secure.s3.us-west-2.amazonaws.com${IMAGE_PATHNAME}`
+// Already local, as after a real crawl: a file committed in `public/`.
+const IMAGE_URL = '/web-app-manifest-512x512.png'
 
 type Properties = PageObjectResponse['properties']
 
@@ -282,9 +282,4 @@ export const sampleContent: ContentSnapshot = {
             ],
         },
     },
-}
-
-/** Points the sample image at a file that is already committed in `public/`. */
-export const sampleAssetManifest: Record<string, string> = {
-    [IMAGE_PATHNAME]: '/web-app-manifest-512x512.png',
 }
