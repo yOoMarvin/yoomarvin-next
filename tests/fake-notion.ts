@@ -13,9 +13,12 @@ export interface FakePage {
     properties: Record<string, Record<string, unknown>>
 }
 
+/** A paragraph, unless `type` and the field named after it say otherwise. */
 export interface FakeBlock {
     id: string
+    type?: string
     children?: FakeBlock[]
+    [content: string]: unknown
 }
 
 interface FakeContent {
@@ -148,10 +151,10 @@ export class FakeNotion {
             }
             case 'GET blocks children':
                 return paginate(
-                    this.childrenOf(id).map(({ id, children }) => ({
+                    this.childrenOf(id).map(({ children, ...block }) => ({
                         object: 'block',
-                        id,
                         type: 'paragraph',
+                        ...block,
                         has_children: Boolean(children?.length),
                     })),
                     query.get('start_cursor') ?? undefined,
