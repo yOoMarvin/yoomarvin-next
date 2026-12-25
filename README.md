@@ -7,7 +7,7 @@ The code that powers [marvinmessenzehl.com](https://marvinmessenzehl.com).
 - **Framework**: [Next.js](https://nextjs.org/) (App Router, React 19)
 - **Language**: TypeScript (strict mode)
 - **Styling**: [Tailwind CSS](https://tailwindcss.com) v4
-- **Content**: [Notion API](https://developers.notion.com/) for writing, work and TIL; a static file for the homepage projects
+- **Content**: [Notion API](https://developers.notion.com/) for writing, work and TIL; a static file for the projects on the homepage and in the sidebar
 - **Animation**: [Motion](https://motion.dev/)
 - **Icons**: [Iconoir](https://iconoir.com/)
 - **Deployment**: [Vercel](https://vercel.com)
@@ -22,7 +22,7 @@ npm install
 
 Requires Node 24 (see `.nvmrc`).
 
-Copy the environment template and fill in your Notion credentials:
+Copy the environment template and fill in your Notion token and the IDs of the writing, work and TIL databases:
 
 ```bash
 cp .env.example .env.local

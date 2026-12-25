@@ -12,14 +12,15 @@ Use ONLY these semantic tokens in components. Never hardcode hex values or
 raw zinc-NNN values. Tokens are defined in `src/styles/globals.css`.
 
 > **Palette swap:** To change from zinc to any other scale, edit only the
-> `:root` and `.dark` blocks in `globals.css`. Nothing else needs to change.
+> two `:root` blocks in `globals.css`: light, and dark inside the
+> `prefers-color-scheme: dark` media query. Nothing else needs to change.
 
 ### Text — four levels
 
 | Token               | Use for                                                                                                            | Light    | Dark     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- | -------- |
 | `--text-primary`    | Names, headings, post titles, body copy. The highest contrast text — use sparingly for the most important content. | zinc-900 | zinc-100 |
-| `--text-secondary`  | Bios, descriptions, supporting body. One step down — readable but not dominant.                                    | zinc-600 | zinc-400 |
+| `--text-secondary`  | Bios, descriptions, supporting body. One step down — readable but not dominant.                                    | zinc-500 | zinc-300 |
 | `--text-tertiary`   | Section labels ("Writing"), timestamps, metadata, nav labels. Clearly muted — guides without competing.            | zinc-400 | zinc-500 |
 | `--text-quaternary` | Icons, arrow indicators, disabled states. Barely there — decorative or structural only.                            | zinc-300 | zinc-600 |
 
@@ -105,49 +106,12 @@ defined in the `@theme` block of `globals.css`. Don't use red anywhere else.
 
 ## Component Patterns
 
-> **Bootstrap reference** — delete this section once `project-row.tsx` and `section-header.tsx`
-> are implemented. Read the actual components instead.
+Read the components instead of copying markup from here:
 
-### Project row
-
-```tsx
-<div className="flex items-center gap-3 py-3">
-    <Icon
-        width={18}
-        height={18}
-        className="text-[var(--text-quaternary)] shrink-0"
-    />
-    <span className="font-semibold text-[var(--text-primary)]">Name</span>
-    <span className="text-sm text-[var(--text-secondary)]">
-        Short description
-    </span>
-    <ArrowUpRight
-        className="ml-auto text-[var(--text-quaternary)]"
-        width={16}
-        height={16}
-    />
-</div>
-```
-
-### Section header
-
-```tsx
-<div className="flex items-center justify-between">
-    <span className="text-sm text-[var(--text-tertiary)]">Section title</span>
-    <Link
-        href="/section"
-        className="text-sm text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-    >
-        →
-    </Link>
-</div>
-```
-
-### Divider
-
-```tsx
-<hr className="border-[var(--border-default)]" />
-```
+- Project row: `src/components/ui/work-row.tsx`
+- Post row: `src/components/ui/post-row.tsx`
+- Section header: `src/components/ui/section-header.tsx`
+- Divider: `<hr className="border-[var(--border-default)]" />`
 
 ## Utility: cn()
 
