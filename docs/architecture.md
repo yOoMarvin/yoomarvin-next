@@ -74,24 +74,31 @@ the Published filter and retries exist once.
 
 ### Notion-hosted images
 
-Notion file URLs are signed S3 URLs that expire after ~1 hour. To keep the site
-truly static we download every referenced image at build time.
+Notion file URLs are signed S3 URLs that expire after ~1 hour, so a deployed page
+must never contain one. The crawl downloads every file Notion hosts and writes
+its local path into the snapshot in place of the URL. Nothing is looked up at
+render time.
 
-- `scripts/sync-notion-assets.ts` runs as `prebuild` (Vercel build + `npm run build`)
-- Downloads all image/video/cover assets from writing, work, and TIL into `public/notion-assets/`
-- Emits `src/generated/notion-asset-manifest.json` (pathname → local path)
-- Emits `src/generated/notion-content.json` (the content snapshot, see above)
-- `src/lib/notion/localize-url.ts` rewrites Notion URLs via the manifest at render time
-- Fallback: if a URL is not in the manifest, the raw Notion URL is used (keeps `next dev` working before first sync)
-- Run `npm run sync-notion-assets` manually to refresh local dev images
+- `src/lib/notion/crawl.ts` walks the databases; `assets.ts` finds the files,
+  downloads them into `public/notion-assets/` and swaps the links. Images,
+  videos, files and covers are all covered, wherever they sit on a page
+- Links to files hosted elsewhere are left as written. A pasted link that points
+  at Notion's own storage is downloaded like an upload
+- Server errors, rate limits and network failures are retried up to three times
+  (`retry.ts`). A download that still fails stops the build and names the page:
+  re-upload or remove the file in Notion, then deploy again
+- A file gets its final name only once it is complete, so an interrupted build
+  never leaves a partial one to be reused. Complete files are not downloaded again
+- `npm run dev` and `npm run build` crawl first; run `npm run sync-notion-assets`
+  to refresh the content by hand
 
-The manifest, the content snapshot and `public/notion-assets/` are all gitignored.
+The content snapshot and `public/notion-assets/` are gitignored.
 
 ### Sample content and CI
 
 CI checks every pull request from a clean checkout, without Notion credentials.
 `npm run sample-content` installs the invented content in
-`fixtures/sample-content.ts` as `src/generated/`, in place of a crawl.
+`fixtures/sample-content.ts` in `src/generated/`, in place of a crawl.
 
 - `npm run build:sample` builds with it; `npm run typecheck` and `npm test` need
   either the sample or a real crawl to be installed first
@@ -181,6 +188,8 @@ src/
 │   ├── notion/
 │   │   ├── connection.ts       ← the only module that calls Notion
 │   │   ├── retry.ts            ← which Notion failures are retried, and when
+│   │   ├── crawl.ts            ← the build crawl: Notion in, snapshot out
+│   │   ├── assets.ts           ← downloads Notion-hosted files during the crawl
 │   │   ├── client.ts           ← the app's server-only connection
 │   │   ├── types.ts            ← PostMeta, Post, re-exported Notion types
 │   │   ├── content.ts          ← snapshot in, visible site content out

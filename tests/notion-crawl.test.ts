@@ -231,7 +231,7 @@ test('a missing file stops the crawl without retrying', async (t) => {
 
     await assert.rejects(
         machine.crawl(postWithImages(hosted('/a/photo.png')), status(404)),
-        /My holiday.*404/s
+        /My holiday.*404/
     )
     assert.equal(machine.downloads.length, 1)
 })

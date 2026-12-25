@@ -3,13 +3,13 @@
  * write the real snapshot, so CI can typecheck and build without credentials.
  *
  * Never part of a deploy: it refuses to run on Vercel, and `npm run build`
- * always crawls Notion first and overwrites these files.
+ * always crawls Notion first and overwrites this file.
  */
 
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { sampleAssetManifest, sampleContent } from '../fixtures/sample-content'
+import { sampleContent } from '../fixtures/sample-content'
 
 const generatedDir = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
@@ -27,10 +27,6 @@ async function writeSampleContent(): Promise<void> {
     await fs.writeFile(
         path.join(generatedDir, 'notion-content.json'),
         JSON.stringify(sampleContent) + '\n'
-    )
-    await fs.writeFile(
-        path.join(generatedDir, 'notion-asset-manifest.json'),
-        JSON.stringify(sampleAssetManifest, null, 2) + '\n'
     )
     console.log('Sample content installed in src/generated/')
 }

@@ -37,8 +37,7 @@ yarn-error.log*
 # TypeScript build cache
 tsconfig.tsbuildinfo
 
-# generated Notion asset cache + manifest
+# generated Notion content and downloaded files
 /public/notion-assets
-/src/generated/notion-asset-manifest.json
 /src/generated/notion-content.json
 

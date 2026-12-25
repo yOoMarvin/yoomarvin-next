@@ -1,4 +1,3 @@
-import { localizeNotionUrl } from './localize-url'
 import type {
     CaseStudy,
     ContentSnapshot,
@@ -115,7 +114,7 @@ function readWork({
                 date: start,
                 dateEnd: end,
                 excerpt: read.text('Excerpt'),
-                coverImage: localizeNotionUrl(read.file('CoverImage')),
+                coverImage: read.file('CoverImage'),
                 icon: read.text('Icon').trim(),
             }
             if (!isPublished(read.select('Status')) || !item.href) return []
