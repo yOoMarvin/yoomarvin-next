@@ -5,7 +5,7 @@
 - **Framework**: Next.js (latest), App Router, React 19
 - **Language**: TypeScript (strict mode)
 - **Styling**: Tailwind CSS v4 (CSS-based config)
-- **Content**: Notion API (`@notionhq/client`) for writing; static data files for work
+- **Content**: Notion API (`@notionhq/client`) for writing, work and TIL; a static list for the homepage projects
 - **Icons**: Iconoir (`iconoir-react`)
 - **Animation**: `motion` package
 - **Theming**: `next-themes` (system preference only)
@@ -14,12 +14,25 @@
 
 ## Content Strategy
 
-### Writing (Notion)
+### Writing, work and TIL (Notion)
 
-- Notion database with properties: Title, Slug, Status, Date, Excerpt
+- `src/lib/notion/content.ts` turns the build snapshot into posts, work items and
+  TIL entries. It is the only place that knows the content databases' property
+  names and decides what is visible; pages, the sitemap and social images use
+  its results as they are
+- An item is shown when its Status is `Published` and there is something to open.
+  Everything else (drafts, archived items, posts without a slug, external work
+  items without a URL) is in no list, no related items and no sitemap, and has no
+  page
+- Case studies live at the `slug` written in Notion, or at one made from the title
+  when it is empty. The property is lowercase in the work database and `Slug` in
+  the writing one
+- A missing or wrongly typed property fails the build with the database and
+  property name. An empty value does not
 - Cached with `'use cache'`, `cacheLife('max')`, and `cacheTag('writing')` — pages are built once and never re-fetched between deploys
 - Block content rendered by `src/components/writing/render-blocks.tsx`
-- Data layer: `src/lib/notion/content.ts`, `types.ts`, `writing.ts`
+- Data layer: `content.ts` (decoding and visibility), `snapshot.ts` (loads the
+  snapshot), and the cached accessors `writing.ts`, `work.ts` and `til.ts`
 
 ### One Notion crawl per build
 
@@ -34,9 +47,9 @@ build got rate limited mid-prerender, a cache fill blew Next's 50 s budget, and
 the post that failed to render was prerendered as a permanent 404 under
 `cacheLife('max')`. Do not reintroduce Notion calls into the prerender path.
 
-- `src/lib/notion/content.ts` — reads the snapshot; the only content data source
-- The crawl sends the same filters and sorts the data layer used to send, so the
-  snapshot arrays are consumed in order without re-filtering
+- `src/lib/notion/snapshot.ts` — reads the snapshot; the only content data source
+- The crawl sends the same filters and sorts the data layer used to send, so
+  writing and TIL entries are consumed in snapshot order without re-sorting
 - Content is therefore current as of `prebuild`, i.e. as of the deploy — which was
   already true under `cacheLife('max')`
 - **Likes are the exception**: still read from and written to Notion at request
@@ -88,7 +101,7 @@ CI checks every pull request from a clean checkout, without Notion credentials.
   restores it
 - Tests live in `tests/` and run on Node's built-in runner through `tsx`
 
-### Work (static)
+### Homepage projects (static)
 
 - Curated list in `src/lib/work-data.ts`
 - No CMS needed — items change rarely and are hand-ordered
@@ -122,9 +135,9 @@ CI checks every pull request from a clean checkout, without Notion credentials.
 
 - `/` — Homepage
 - `/about` — About page
-- `/work` — All client case studies
+- `/work` — All published work items
 - `/work/[slug]` — Individual case study
-- `/writing` — All blog posts (grouped by year, drafts visible but not clickable)
+- `/writing` — All blog posts (grouped by year, published only)
 - `/writing/[slug]` — Individual post (published only, 404 for drafts)
 - `/lab` — Experiments and UI playground
 - `/lab/[slug]` — Individual experiment
@@ -168,8 +181,12 @@ src/
 │   │   ├── retry.ts            ← which Notion failures are retried, and when
 │   │   ├── client.ts           ← the app's server-only connection
 │   │   ├── types.ts            ← PostMeta, Post, re-exported Notion types
-│   │   └── writing.ts          ← getWritingPosts, getWritingPost
-│   ├── work-data.ts            ← static work items
+│   │   ├── content.ts          ← snapshot in, visible site content out
+│   │   ├── snapshot.ts         ← loads the build snapshot through content.ts
+│   │   ├── writing.ts          ← getWritingPosts, getWritingPost
+│   │   ├── work.ts             ← getWorkItems, getCaseStudies, getWorkItem
+│   │   └── til.ts              ← getTilEntries
+│   ├── work-data.ts            ← static homepage projects
 │   ├── about-data.ts           ← static experience + appearances
 │   └── utils.ts                ← cn() helper
 └── styles/
