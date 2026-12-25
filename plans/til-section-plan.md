@@ -97,14 +97,15 @@ export function getTilDbId(): string {
 ## Notion Database Setup
 
 The user needs to create a Notion database with these properties:
-| Property | Type | Notes |
-|----------|---------|--------------------------|
-| Title | title | Entry name |
-| Date | date | When learned |
-| Slug | rich_text | Identifier for like API |
-| Status | select | Draft / Published / Archived |
-| Likes | number | Default 0 |
-| (body) | page content | Rich text blocks |
+
+| Property | Type         | Notes                        |
+| -------- | ------------ | ---------------------------- |
+| Title    | title        | Entry name                   |
+| Date     | date         | When learned                 |
+| Slug     | rich_text    | Identifier for like API      |
+| Status   | select       | Draft / Published / Archived |
+| Likes    | number       | Default 0                    |
+| (body)   | page content | Rich text blocks             |
 
 ## Implementation Order
 

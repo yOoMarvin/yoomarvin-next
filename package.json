@@ -22,11 +22,11 @@
     },
     "dependencies": {
         "@notionhq/client": "^5.13.0",
-        "@vercel/analytics": "^1.6.1",
+        "@vercel/analytics": "^2.0.1",
         "@vercel/speed-insights": "^2.0.0",
         "clsx": "^2.1.1",
         "iconoir-react": "^7.11.0",
-        "motion": "^12.35.2",
+        "motion": "^15.0.3",
         "next": "^16.5.3",
         "react": "^19.2.4",
         "react-dom": "^19.2.4",
@@ -34,26 +34,22 @@
         "tailwind-merge": "^3.5.0"
     },
     "devDependencies": {
+        "@next/env": "^16.5.3",
         "@tailwindcss/postcss": "^4.2.1",
         "@tailwindcss/typography": "^0.5.19",
         "@types/node": "^24.19.5",
         "@types/react": "^19.2.14",
         "@types/react-dom": "^19.2.3",
-        "eslint": "^9.39.4",
+        "eslint": "^10.17.0",
         "eslint-config-next": "^16.5.3",
-        "postcss": "^8.4.38",
         "prettier": "^3.8.1",
-        "prettier-plugin-tailwindcss": "^0.7.2",
         "tailwindcss": "^4.2.1",
         "tsx": "^4.23.13",
-        "typescript": "^5.9.3"
+        "typescript": "~6.0"
     },
     "overrides": {
         "@tailwindcss/typography": {
-            "postcss-selector-parser": "6.1.5"
-        },
-        "@typescript-eslint/typescript-estree": {
-            "minimatch": "11.0.5"
+            "postcss-selector-parser": "6.1.6"
         }
     }
 }
