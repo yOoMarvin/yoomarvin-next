@@ -5,10 +5,10 @@
 - **Framework**: Next.js (latest), App Router, React 19
 - **Language**: TypeScript (strict mode)
 - **Styling**: Tailwind CSS v4 (CSS-based config)
-- **Content**: Notion API (`@notionhq/client`) for writing, work and TIL; a static list for the homepage projects
+- **Content**: Notion API (`@notionhq/client`) for writing, work and TIL; a static list for the projects on the homepage and in the sidebar
 - **Icons**: Iconoir (`iconoir-react`)
 - **Animation**: `motion` package
-- **Theming**: `next-themes` (system preference only)
+- **Dark mode**: CSS only. `globals.css` swaps the color tokens in a `prefers-color-scheme: dark` media query, so the site follows the system setting. There is no toggle and no theme library
 - **Analytics**: `@vercel/analytics`, `@vercel/speed-insights`
 - **Deployment**: Vercel
 
@@ -113,15 +113,18 @@ CI checks every pull request from a clean checkout, without Notion credentials.
   restores it
 - Tests live in `tests/` and run on Node's built-in runner through `tsx`
 
-### Homepage projects (static)
+### Curated projects (static)
 
-- Curated list in `src/lib/work-data.ts`
+- `src/lib/work-data.ts` holds the projects on the homepage and in the sidebar
+- `/work` and `/work/[slug]` don't use it: every work item there comes from Notion
 - No CMS needed — items change rarely and are hand-ordered
 
 ### Environment Variables
 
 - `NOTION_TOKEN` — Notion integration secret
-- `NOTION_WRITING_DB_ID`, `NOTION_WORK_DB_ID`, `NOTION_TIL_DB_ID` — Notion database IDs
+- `NOTION_WRITING_DB_ID` — writing database ID
+- `NOTION_WORK_DB_ID` — work database ID
+- `NOTION_TIL_DB_ID` — TIL database ID
 - See `.env.example` for reference
 
 ## Conventions
@@ -183,12 +186,12 @@ Known limits:
 - `/` — Homepage
 - `/about` — About page
 - `/work` — All published work items
-- `/work/[slug]` — Individual case study
+- `/work/[slug]` — Individual case study (published only, 404 for drafts)
 - `/writing` — All blog posts (grouped by year, published only)
 - `/writing/[slug]` — Individual post (published only, 404 for drafts)
-- `/lab` — Experiments and UI playground
-- `/lab/[slug]` — Individual experiment
-- `/now` — What I'm focused on
+- `/til` — Today I Learned, all entries on one page
+- `/imprint` — Imprint
+- `/privacy` — Privacy policy
 
 ### Redirects
 
@@ -206,22 +209,37 @@ Known limits:
 src/
 ├── app/
 │   ├── layout.tsx              ← root layout with metadata, nav, footer
-│   ├── page.tsx                ← homepage (Notion writing + static work)
-│   ├── favicon.ico             ← browser tab icon
-│   ├── icon.png                ← PWA icon (192x192)
-│   ├── apple-icon.png          ← iOS icon (180x180)
-│   ├── opengraph-image.tsx     ← default OG image
+│   ├── page.tsx                ← homepage (Notion writing + static projects)
+│   ├── about/page.tsx
+│   ├── work/
+│   │   ├── page.tsx            ← /work list
+│   │   └── [slug]/page.tsx     ← /work/[slug] case study
 │   ├── writing/
 │   │   ├── page.tsx            ← /writing list
 │   │   └── [slug]/
-│   │       ├── page.tsx        ← /writing/[slug] detail
+│   │       ├── page.tsx        ← /writing/[slug] post
 │   │       └── opengraph-image.tsx
-│   └── ...
+│   ├── til/page.tsx
+│   ├── imprint/page.tsx
+│   ├── privacy/page.tsx
+│   ├── api/likes/
+│   │   ├── route.ts            ← GET every like count of a type
+│   │   ├── [slug]/route.ts     ← POST likes for one item
+│   │   └── handle-like.ts      ← validates and applies a like
+│   ├── sitemap.ts
+│   ├── opengraph-image.tsx     ← default OG image
+│   ├── error.tsx
+│   └── not-found.tsx
 ├── components/
+│   ├── footer.tsx
+│   ├── icons/                  ← company logos on /about
 │   ├── nav/                    ← navigation (menu, breadcrumb, sidebar)
 │   ├── ui/                     ← shared UI components
+│   ├── work/                   ← cards and grids on /work
 │   └── writing/
+│       ├── like-button.tsx     ← likes on posts and TIL entries
 │       └── render-blocks.tsx   ← Notion block → React renderer
+├── generated/                  ← content snapshot (gitignored)
 ├── lib/
 │   ├── notion/
 │   │   ├── connection.ts       ← the only module that calls Notion
@@ -240,11 +258,17 @@ src/
 │   ├── config.ts               ← site-wide values: name, url, social links, like limit
 │   ├── social-metadata.ts      ← title, description and link preview of a content page
 │   ├── http.ts                 ← which HTTP errors are temporary
-│   ├── work-data.ts            ← static homepage projects
+│   ├── work-data.ts            ← static projects on the homepage and in the sidebar
+│   ├── work-icons.ts           ← icon names used in Notion → Iconoir components
 │   ├── about-data.ts           ← static experience + appearances
 │   └── utils.ts                ← cn() helper
 └── styles/
-    └── globals.css             ← CSS variables, Tailwind imports
+    └── globals.css             ← color tokens, Tailwind imports
+
+fixtures/sample-content.ts      ← invented content for CI
+scripts/                        ← the Notion crawl and the sample content installer
+tests/
+public/                         ← favicons, web manifest, photos, logos
 ```
 
 ## File Naming

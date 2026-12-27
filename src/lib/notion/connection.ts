@@ -25,8 +25,7 @@ import type { NotionBlock, PageObjectResponse, SnapshotKey } from './types'
 const DATABASES: Record<SnapshotKey, { env: string; publishedOnly: boolean }> =
     {
         writing: { env: 'NOTION_WRITING_DB_ID', publishedOnly: true },
-        // Work has no Status filter in Notion; the app drops hidden items in
-        // memory instead.
+        // Work is read with its drafts; content.ts hides them by their Status.
         work: { env: 'NOTION_WORK_DB_ID', publishedOnly: false },
         til: { env: 'NOTION_TIL_DB_ID', publishedOnly: true },
     }

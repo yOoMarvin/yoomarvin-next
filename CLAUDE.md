@@ -15,11 +15,11 @@ This is a working environment maintained in public. It should feel like a produc
 - Next.js (latest), React 19, TypeScript
 - Tailwind CSS v4 (CSS-based config, no tailwind.config.js)
 - Notion API (`@notionhq/client`) for writing, work items and TIL
-- A static data file for the homepage projects (`src/lib/work-data.ts`)
+- A static data file for the projects on the homepage and in the sidebar (`src/lib/work-data.ts`)
 - Iconoir for icons (iconoir-react)
 - motion for animations
-- next-themes for dark mode (system preference only, no toggle)
-- Vercel Analytics
+- Dark mode in CSS via `prefers-color-scheme` (no toggle, no library)
+- Vercel Analytics and Speed Insights
 
 ## Hard rules
 

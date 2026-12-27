@@ -7,25 +7,24 @@ Full audit skill: `npx add-skill kylezantos/design-motion-principles`
 
 1. **Emil — Should this animate at all?** Check interaction frequency.
 2. **Jakub — Is it subtle enough?** Would users notice it or just feel it?
-3. **Jhey — What could this become?** Lab section only.
+3. **Jhey — What could this become?** Rare, playful moments only, like the photo fan.
 
 ## Frequency Rules
 
 The more often an interaction occurs, the less animation it should have.
 
-| Interaction        | Frequency | Animation rule                   |
-| ------------------ | --------- | -------------------------------- |
-| Sidebar toggle     | High      | ≤150ms, ease-out, no bounce      |
-| Page navigation    | High      | ≤200ms opacity fade only         |
-| Hover on list rows | High      | ≤100ms, opacity/color shift      |
-| Photo fan hover    | Rare      | Expressive allowed, 300–400ms    |
-| Lab experiments    | Variable  | No rules — intentionally playful |
+| Interaction        | Frequency | Animation rule                |
+| ------------------ | --------- | ----------------------------- |
+| Sidebar toggle     | High      | ≤150ms, ease-out, no bounce   |
+| Page navigation    | High      | ≤200ms opacity fade only      |
+| Hover on list rows | High      | ≤100ms, opacity/color shift   |
+| Photo fan hover    | Rare      | Expressive allowed, 300–400ms |
 
 ## Duration Scale
 
 - Micro (hover, focus ring): 80–120ms
 - Standard (show/hide, sidebar): 150–200ms
-- Expressive (photo fan, lab): 300–500ms
+- Expressive (photo fan): 300–500ms
 
 ## What to Animate (safe properties only)
 
