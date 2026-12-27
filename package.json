@@ -22,7 +22,7 @@
     },
     "dependencies": {
         "@notionhq/client": "^5.13.0",
-        "@vercel/analytics": "^1.6.1",
+        "@vercel/analytics": "^2.0.1",
         "@vercel/speed-insights": "^2.0.0",
         "clsx": "^2.1.1",
         "iconoir-react": "^7.11.0",
@@ -40,12 +40,12 @@
         "@types/node": "^24.19.5",
         "@types/react": "^19.2.14",
         "@types/react-dom": "^19.2.3",
-        "eslint": "^9.39.4",
+        "eslint": "^10.17.0",
         "eslint-config-next": "^16.5.3",
         "prettier": "^3.8.1",
         "tailwindcss": "^4.2.1",
         "tsx": "^4.23.13",
-        "typescript": "^5.9.3"
+        "typescript": "~6.0"
     },
     "overrides": {
         "@tailwindcss/typography": {
