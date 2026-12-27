@@ -1,4 +1,5 @@
 import type { Metadata, ResolvingMetadata } from 'next'
+import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { renderBlocks } from '@/components/writing/render-blocks'
 import { SectionHeader } from '@/components/ui/section-header'
@@ -28,11 +29,22 @@ export async function generateMetadata(
     })
 }
 
-export default async function WorkCaseStudyPage({
+// The slug is read inside Suspense, so that links can share one prefetched
+// shell. The fallback only shows if a link is followed before its own content
+// has been prefetched; its height keeps the footer from jumping into view.
+export default function WorkCaseStudyPage({
     params,
 }: {
     params: Promise<{ slug: string }>
 }) {
+    return (
+        <Suspense fallback={<div className="min-h-screen" />}>
+            <CaseStudy params={params} />
+        </Suspense>
+    )
+}
+
+async function CaseStudy({ params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params
     const [item, allItems] = await Promise.all([
         getWorkItem(slug),

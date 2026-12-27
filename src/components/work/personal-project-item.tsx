@@ -15,6 +15,7 @@ export function PersonalProjectItem({ item }: PersonalProjectItemProps) {
     return (
         <Link
             href={item.href}
+            prefetch={true}
             target={isExternal ? '_blank' : undefined}
             rel={isExternal ? 'noopener noreferrer' : undefined}
             className="group flex items-start gap-4"

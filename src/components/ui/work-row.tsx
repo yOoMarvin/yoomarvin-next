@@ -24,6 +24,7 @@ export function WorkRow({
     return (
         <Link
             href={href}
+            prefetch={true}
             target={isExternal ? '_blank' : undefined}
             rel={isExternal ? 'noopener noreferrer' : undefined}
             className="group flex flex-col items-start gap-0 leading-[1.6] sm:flex-row sm:items-center sm:gap-2"
